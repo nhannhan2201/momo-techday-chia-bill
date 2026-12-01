@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tài khoản - Trợ lý chia bill</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>
+  .row { display:flex; gap:8px; align-items:center; margin:6px 0; flex-wrap:wrap }
+  .row > span { flex:1; min-width:120px }
+  .err { color:#c0392b; min-height:1.2em }
+  .muted { color:#777; font-size:.9em }
+  .tag { font-size:.8em; background:#eee; border-radius:8px; padding:1px 8px }
+</style>
+</head>
+<body>
+<main>
+  <h1>Tài khoản</h1>
+  <p class="err" id="err"></p>
+
+  <section id="guest" hidden>
+    <h2>Đăng nhập / Đăng ký</h2>
+    <label>Tên đăng nhập (chữ thường không dấu, số, _)<input id="u" autocomplete="username"></label>
+    <label>Tên hiển thị (chỉ khi đăng ký)<input id="d"></label>
+    <label>Mật khẩu (tối thiểu 6 ký tự)<input id="p" type="password" autocomplete="current-password"></label>
+    <div class="row"><button id="login">Đăng nhập</button><button id="register">Đăng ký</button></div>
+    <p class="muted">Tài khoản demo: nhan, nam, khanh. Mật khẩu: demo123.</p>
+  </section>
+
+  <section id="user" hidden>
+    <div class="row"><span>Xin chào <b id="me"></b></span><a href="/">Tạo bill</a><button id="logout">Đăng xuất</button></div>
+
+    <h2>Bạn bè</h2>
+    <div class="row"><input id="q" placeholder="Tìm theo tên đăng nhập (từ 2 ký tự)"><button id="find">Tìm</button></div>
+    <div id="found"></div>
+    <h3>Lời mời đến</h3><div id="incoming"></div>
+    <h3>Đã gửi lời mời</h3><div id="outgoing"></div>
+    <h3>Danh sách bạn</h3><div id="friends"></div>
+
+    <h2>Nhóm</h2>
+    <div id="groups"></div>
+    <h3>Tạo nhóm mới</h3>
+    <label>Tên nhóm<input id="gname"></label>
+    <div id="pick"></div>
+    <button id="gcreate">Tạo nhóm</button>
+
+    <h2>Tài khoản nhận tiền</h2>
+    <p class="muted">Lưu một lần, lần sau tạo bill chỉ cần chọn. Chụp QR là cách chắc nhất; ví MoMo bắt buộc chụp QR.</p>
+    <div id="payees"></div>
+    <h3>Thêm tài khoản</h3>
+    <label>Nhãn (để nhớ)<input id="plabel" placeholder="MoMo của Nhân"></label>
+    <label>Chụp ảnh mã QR nhận tiền (từ app ngân hàng hoặc MoMo)<input type="file" id="pimg" accept="image/*"></label>
+    <p class="muted">Hoặc nhập tay, nhớ kiểm tra thật kỹ số tài khoản:</p>
+    <label>Ngân hàng<select id="pbank"></select></label>
+    <label>Số tài khoản<input id="pno" inputmode="numeric"></label>
+    <label>Tên chủ tài khoản (không bắt buộc)<input id="pname"></label>
+    <button id="padd">Lưu tài khoản</button>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function api(path, body) {
+  const opt = body === undefined ? {} : { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) };
+  const r = await fetch(path, opt);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(data.detail || 'Có lỗi xảy ra'), { status: r.status });
+  return data;
+}
+const show = (msg) => { $('err').textContent = msg || ''; };
+const guard = (fn) => async (...args) => { show(''); try { await fn(...args); } catch (e) { show(e.message); } };
+
+function person(p, buttons) {
+  return `<div class="row"><span>${esc(p.display)} <span class="muted">@${esc(p.username)}</span></span>${buttons}</div>`;
+}
+const btn = (act, u, label) => `<button data-act="${act}" data-u="${esc(u)}">${label}</button>`;
+
+async function refresh() {
+  let me;
+  try { me = await api('/api/me'); } catch { $('guest').hidden = false; $('user').hidden = true; return; }
+  $('guest').hidden = true; $('user').hidden = false; $('me').textContent = me.display;
+  const f = await api('/api/friends');
+  $('incoming').innerHTML = f.incoming.map((p) => person(p, btn('accept', p.username, 'Chấp nhận') + btn('remove', p.username, 'Từ chối'))).join('') || '<p class="muted">Không có</p>';
+  $('outgoing').innerHTML = f.outgoing.map((p) => person(p, btn('remove', p.username, 'Hủy'))).join('') || '<p class="muted">Không có</p>';
+  $('friends').innerHTML = f.friends.map((p) => person(p, btn('remove', p.username, 'Xóa bạn'))).join('') || '<p class="muted">Chưa có bạn</p>';
+  $('pick').innerHTML = f.friends.map((p) => `<label class="row"><input type="checkbox" class="gm" value="${esc(p.username)}"> ${esc(p.display)}</label>`).join('') || '<p class="muted">Cần kết bạn trước khi tạo nhóm</p>';
+  const g = await api('/api/groups');
+  loadBanks().catch(() => {});
+  loadPayees().catch(() => {});
+  $('groups').innerHTML = g.map((x) => `<div class="row"><span><b>${esc(x.name)}</b>: ${x.members.map((m) => esc(m.display)).join(', ')}</span></div>`).join('') || '<p class="muted">Chưa có nhóm</p>';
+}
+
+async function loadPayees() {
+  const list = await api('/api/payees');
+  $('payees').innerHTML = list.map((p) =>
+    `<div class="row"><span><b>${esc(p.label)}</b>${p.is_default ? ' <span class="tag">mặc định</span>' : ''}<br>
+      <span class="muted">${esc(p.bank_name)} · ${esc(p.account_masked)}${p.account_name ? ' · ' + esc(p.account_name) : ''}${p.from_qr ? ' · từ QR' : ' · nhập tay'}</span></span>` +
+    (p.is_default ? '' : `<button data-pay="default" data-id="${esc(p.id)}">Đặt mặc định</button>`) +
+    `<button data-pay="delete" data-id="${esc(p.id)}">Xóa</button></div>`).join('') || '<p class="muted">Chưa có tài khoản nào</p>';
+}
+async function loadBanks() {
+  if ($('pbank').options.length) return;
+  const banks = await api('/api/banks');
+  $('pbank').innerHTML = '<option value="">Chọn ngân hàng</option>' + banks.map((b) => `<option value="${esc(b.code)}">${esc(b.name)}</option>`).join('');
+}
+$('padd').onclick = guard(async () => {
+  const fd = new FormData();
+  fd.append('label', $('plabel').value);
+  if ($('pimg').files[0]) fd.append('image', $('pimg').files[0]);
+  else { fd.append('bank', $('pbank').value); fd.append('account_no', $('pno').value); fd.append('account_name', $('pname').value); }
+  const r = await fetch('/api/payees', { method: 'POST', body: fd });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : 'Không lưu được');
+  ['plabel', 'pno', 'pname', 'pimg'].forEach((i) => { $(i).value = ''; });
+  await loadPayees();
+});
+document.addEventListener('click', guard(async (e) => {
+  const b = e.target.closest('button[data-pay]');
+  if (!b) return;
+  const url = '/api/payees/' + encodeURIComponent(b.dataset.id);
+  const r = await fetch(b.dataset.pay === 'delete' ? url : url + '/default', { method: b.dataset.pay === 'delete' ? 'DELETE' : 'POST' });
+  if (!r.ok) throw new Error('Không thực hiện được');
+  await loadPayees();
+}));
+
+async function auth(path) {
+  await api(path, { username: $('u').value, display: $('d').value, password: $('p').value });
+  $('p').value = '';
+  await refresh();
+}
+$('login').onclick = guard(() => auth('/api/auth/login'));
+$('register').onclick = guard(() => auth('/api/auth/register'));
+$('logout').onclick = guard(async () => { await api('/api/auth/logout', {}); await refresh(); });
+
+$('find').onclick = guard(async () => {
+  const res = await api('/api/users/search?q=' + encodeURIComponent($('q').value));
+  $('found').innerHTML = res.map((p) => person(p, btn('request', p.username, 'Kết bạn'))).join('') || '<p class="muted">Không tìm thấy</p>';
+});
+document.addEventListener('click', guard(async (e) => {
+  const b = e.target.closest('button[data-act]');
+  if (!b) return;
+  await api('/api/friends/' + b.dataset.act, { username: b.dataset.u });
+  if (b.dataset.act === 'request') $('found').innerHTML = '';
+  await refresh();
+}));
+$('gcreate').onclick = guard(async () => {
+  const members = [...document.querySelectorAll('.gm:checked')].map((c) => c.value);
+  await api('/api/groups', { name: $('gname').value, members });
+  $('gname').value = '';
+  await refresh();
+});
+refresh();
+</script>
+</body>
+</html>

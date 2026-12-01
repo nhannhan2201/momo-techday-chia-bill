@@ -1,0 +1,206 @@
+[
+  {
+    "name": "lau_01_theo_mon | clean",
+    "image": "data/bills/bill_01_lau_clean.jpg",
+    "members": [
+      "An",
+      "Bình",
+      "Chi",
+      "Dũng"
+    ],
+    "expected": {
+      "An": 274590,
+      "Bình": 274590,
+      "Chi": 220590,
+      "Dũng": 274590
+    },
+    "audio": "data/voice/lau_01_theo_mon.mp3"
+  },
+  {
+    "name": "lau_01_theo_mon | photo",
+    "image": "data/bills/bill_01_lau_photo.jpg",
+    "members": [
+      "An",
+      "Bình",
+      "Chi",
+      "Dũng"
+    ],
+    "expected": {
+      "An": 274590,
+      "Bình": 274590,
+      "Chi": 220590,
+      "Dũng": 274590
+    },
+    "audio": "data/voice/lau_01_theo_mon.mp3"
+  },
+  {
+    "name": "lau_02_bao_bia | clean",
+    "image": "data/bills/bill_01_lau_clean.jpg",
+    "members": [
+      "An",
+      "Bình",
+      "Chi",
+      "Hùng"
+    ],
+    "expected": {
+      "An": 220590,
+      "Bình": 220590,
+      "Chi": 220590,
+      "Hùng": 382590
+    },
+    "audio": "data/voice/lau_02_bao_bia.mp3"
+  },
+  {
+    "name": "lau_02_bao_bia | photo",
+    "image": "data/bills/bill_01_lau_photo.jpg",
+    "members": [
+      "An",
+      "Bình",
+      "Chi",
+      "Hùng"
+    ],
+    "expected": {
+      "An": 220590,
+      "Bình": 220590,
+      "Chi": 220590,
+      "Hùng": 382590
+    },
+    "audio": "data/voice/lau_02_bao_bia.mp3"
+  },
+  {
+    "name": "cafe_01_theo_mon | clean",
+    "image": "data/bills/bill_02_cafe_clean.jpg",
+    "members": [
+      "An",
+      "Bình",
+      "Chi"
+    ],
+    "expected": {
+      "An": 76500,
+      "Bình": 48600,
+      "Chi": 54000
+    },
+    "audio": "data/voice/cafe_01_theo_mon.mp3"
+  },
+  {
+    "name": "cafe_01_theo_mon | photo",
+    "image": "data/bills/bill_02_cafe_photo.jpg",
+    "members": [
+      "An",
+      "Bình",
+      "Chi"
+    ],
+    "expected": {
+      "An": 76500,
+      "Bình": 48600,
+      "Chi": 54000
+    },
+    "audio": "data/voice/cafe_01_theo_mon.mp3"
+  },
+  {
+    "name": "cafe_02_moi_nguoi | clean",
+    "image": "data/bills/bill_02_cafe_clean.jpg",
+    "members": [
+      "Lan",
+      "Mai",
+      "Tuấn"
+    ],
+    "expected": {
+      "Lan": 45000,
+      "Mai": 85500,
+      "Tuấn": 48600
+    },
+    "audio": "data/voice/cafe_02_moi_nguoi.mp3"
+  },
+  {
+    "name": "cafe_02_moi_nguoi | photo",
+    "image": "data/bills/bill_02_cafe_photo.jpg",
+    "members": [
+      "Lan",
+      "Mai",
+      "Tuấn"
+    ],
+    "expected": {
+      "Lan": 45000,
+      "Mai": 85500,
+      "Tuấn": 48600
+    },
+    "audio": "data/voice/cafe_02_moi_nguoi.mp3"
+  },
+  {
+    "name": "nuong_01_theo_mon | clean",
+    "image": "data/bills/bill_03_nuong_clean.jpg",
+    "members": [
+      "Tuấn",
+      "Hùng",
+      "Nam",
+      "Lan",
+      "Mai"
+    ],
+    "expected": {
+      "Tuấn": 274320,
+      "Hùng": 274320,
+      "Nam": 274320,
+      "Lan": 338580,
+      "Mai": 338580
+    },
+    "audio": "data/voice/nuong_01_theo_mon.mp3"
+  },
+  {
+    "name": "nuong_01_theo_mon | photo",
+    "image": "data/bills/bill_03_nuong_photo.jpg",
+    "members": [
+      "Tuấn",
+      "Hùng",
+      "Nam",
+      "Lan",
+      "Mai"
+    ],
+    "expected": {
+      "Tuấn": 274320,
+      "Hùng": 274320,
+      "Nam": 274320,
+      "Lan": 338580,
+      "Mai": 338580
+    },
+    "audio": "data/voice/nuong_01_theo_mon.mp3"
+  },
+  {
+    "name": "nuong_02_sinh_nhat | clean",
+    "image": "data/bills/bill_03_nuong_clean.jpg",
+    "members": [
+      "Tuấn",
+      "Hùng",
+      "Nam",
+      "Lan",
+      "Mai"
+    ],
+    "expected": {
+      "Tuấn": 375030,
+      "Hùng": 375030,
+      "Nam": 0,
+      "Lan": 375030,
+      "Mai": 375030
+    },
+    "audio": "data/voice/nuong_02_sinh_nhat.mp3"
+  },
+  {
+    "name": "nuong_02_sinh_nhat | photo",
+    "image": "data/bills/bill_03_nuong_photo.jpg",
+    "members": [
+      "Tuấn",
+      "Hùng",
+      "Nam",
+      "Lan",
+      "Mai"
+    ],
+    "expected": {
+      "Tuấn": 375030,
+      "Hùng": 375030,
+      "Nam": 0,
+      "Lan": 375030,
+      "Mai": 375030
+    },
+    "audio": "data/voice/nuong_02_sinh_nhat.mp3"
+  }
+]

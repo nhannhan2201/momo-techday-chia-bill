@@ -1,0 +1,206 @@
+[
+  {
+    "name": "lau_01_theo_mon | clean",
+    "image": "data/bills/bill_01_lau_clean.jpg",
+    "members": [
+      "An",
+      "Bình",
+      "Chi",
+      "Dũng"
+    ],
+    "expected": {
+      "An": 274590,
+      "Bình": 274590,
+      "Chi": 220590,
+      "Dũng": 274590
+    },
+    "text": "Lẩu, bò và rau nấm chia đều cho bốn người An, Bình, Chi, Dũng. Sáu chai bia thì An, Bình với Dũng uống. Bốn ly trà đá thì mỗi người một ly."
+  },
+  {
+    "name": "lau_01_theo_mon | photo",
+    "image": "data/bills/bill_01_lau_photo.jpg",
+    "members": [
+      "An",
+      "Bình",
+      "Chi",
+      "Dũng"
+    ],
+    "expected": {
+      "An": 274590,
+      "Bình": 274590,
+      "Chi": 220590,
+      "Dũng": 274590
+    },
+    "text": "Lẩu, bò và rau nấm chia đều cho bốn người An, Bình, Chi, Dũng. Sáu chai bia thì An, Bình với Dũng uống. Bốn ly trà đá thì mỗi người một ly."
+  },
+  {
+    "name": "lau_02_bao_bia | clean",
+    "image": "data/bills/bill_01_lau_clean.jpg",
+    "members": [
+      "An",
+      "Bình",
+      "Chi",
+      "Hùng"
+    ],
+    "expected": {
+      "An": 220590,
+      "Bình": 220590,
+      "Chi": 220590,
+      "Hùng": 382590
+    },
+    "text": "Cả hóa đơn chia đều bốn người An, Bình, Chi, Hùng, riêng tiền bia thì Hùng trả hết."
+  },
+  {
+    "name": "lau_02_bao_bia | photo",
+    "image": "data/bills/bill_01_lau_photo.jpg",
+    "members": [
+      "An",
+      "Bình",
+      "Chi",
+      "Hùng"
+    ],
+    "expected": {
+      "An": 220590,
+      "Bình": 220590,
+      "Chi": 220590,
+      "Hùng": 382590
+    },
+    "text": "Cả hóa đơn chia đều bốn người An, Bình, Chi, Hùng, riêng tiền bia thì Hùng trả hết."
+  },
+  {
+    "name": "cafe_01_theo_mon | clean",
+    "image": "data/bills/bill_02_cafe_clean.jpg",
+    "members": [
+      "An",
+      "Bình",
+      "Chi"
+    ],
+    "expected": {
+      "An": 76500,
+      "Bình": 48600,
+      "Chi": 54000
+    },
+    "text": "An uống hai cà phê sữa đá, Bình uống bạc xỉu, Chi uống trà đào, bánh mì que thì chia đều cả ba."
+  },
+  {
+    "name": "cafe_01_theo_mon | photo",
+    "image": "data/bills/bill_02_cafe_photo.jpg",
+    "members": [
+      "An",
+      "Bình",
+      "Chi"
+    ],
+    "expected": {
+      "An": 76500,
+      "Bình": 48600,
+      "Chi": 54000
+    },
+    "text": "An uống hai cà phê sữa đá, Bình uống bạc xỉu, Chi uống trà đào, bánh mì que thì chia đều cả ba."
+  },
+  {
+    "name": "cafe_02_moi_nguoi | clean",
+    "image": "data/bills/bill_02_cafe_clean.jpg",
+    "members": [
+      "Lan",
+      "Mai",
+      "Tuấn"
+    ],
+    "expected": {
+      "Lan": 45000,
+      "Mai": 85500,
+      "Tuấn": 48600
+    },
+    "text": "Lan với Mai mỗi người một ly cà phê sữa đá, Tuấn uống bạc xỉu, Mai uống thêm trà đào, bánh mì que thì mỗi người một cái."
+  },
+  {
+    "name": "cafe_02_moi_nguoi | photo",
+    "image": "data/bills/bill_02_cafe_photo.jpg",
+    "members": [
+      "Lan",
+      "Mai",
+      "Tuấn"
+    ],
+    "expected": {
+      "Lan": 45000,
+      "Mai": 85500,
+      "Tuấn": 48600
+    },
+    "text": "Lan với Mai mỗi người một ly cà phê sữa đá, Tuấn uống bạc xỉu, Mai uống thêm trà đào, bánh mì que thì mỗi người một cái."
+  },
+  {
+    "name": "nuong_01_theo_mon | clean",
+    "image": "data/bills/bill_03_nuong_clean.jpg",
+    "members": [
+      "Tuấn",
+      "Hùng",
+      "Nam",
+      "Lan",
+      "Mai"
+    ],
+    "expected": {
+      "Tuấn": 274320,
+      "Hùng": 274320,
+      "Nam": 274320,
+      "Lan": 338580,
+      "Mai": 338580
+    },
+    "text": "Ba chỉ và sườn bò chia đều năm người Tuấn, Hùng, Nam, Lan, Mai. Cơm trộn với canh kim chi thì Lan và Mai ăn. Soju thì Tuấn, Hùng, Nam uống, còn nước ngọt là của Lan và Mai."
+  },
+  {
+    "name": "nuong_01_theo_mon | photo",
+    "image": "data/bills/bill_03_nuong_photo.jpg",
+    "members": [
+      "Tuấn",
+      "Hùng",
+      "Nam",
+      "Lan",
+      "Mai"
+    ],
+    "expected": {
+      "Tuấn": 274320,
+      "Hùng": 274320,
+      "Nam": 274320,
+      "Lan": 338580,
+      "Mai": 338580
+    },
+    "text": "Ba chỉ và sườn bò chia đều năm người Tuấn, Hùng, Nam, Lan, Mai. Cơm trộn với canh kim chi thì Lan và Mai ăn. Soju thì Tuấn, Hùng, Nam uống, còn nước ngọt là của Lan và Mai."
+  },
+  {
+    "name": "nuong_02_sinh_nhat | clean",
+    "image": "data/bills/bill_03_nuong_clean.jpg",
+    "members": [
+      "Tuấn",
+      "Hùng",
+      "Nam",
+      "Lan",
+      "Mai"
+    ],
+    "expected": {
+      "Tuấn": 375030,
+      "Hùng": 375030,
+      "Nam": 0,
+      "Lan": 375030,
+      "Mai": 375030
+    },
+    "text": "Hôm nay sinh nhật Nam nên Nam không phải trả, bốn người Tuấn, Hùng, Lan, Mai chia đều cả hóa đơn."
+  },
+  {
+    "name": "nuong_02_sinh_nhat | photo",
+    "image": "data/bills/bill_03_nuong_photo.jpg",
+    "members": [
+      "Tuấn",
+      "Hùng",
+      "Nam",
+      "Lan",
+      "Mai"
+    ],
+    "expected": {
+      "Tuấn": 375030,
+      "Hùng": 375030,
+      "Nam": 0,
+      "Lan": 375030,
+      "Mai": 375030
+    },
+    "text": "Hôm nay sinh nhật Nam nên Nam không phải trả, bốn người Tuấn, Hùng, Lan, Mai chia đều cả hóa đơn."
+  }
+]

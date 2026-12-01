@@ -1,0 +1,189 @@
+"""Test luồng API với model giả (không gọi mạng). Bill thuộc một nhóm, tạo bởi người đã đăng nhập."""
+import io
+
+import pytest
+from fastapi.testclient import TestClient
+
+from src import llm
+from src.schemas import Assignment, Item, Receipt, SplitPlan
+
+RECEIPT = Receipt(
+    items=[Item(name="Lẩu", total=400000), Item(name="Bia", total=200000)], vat=0, total=600000
+)
+PW = "matkhau1"
+
+
+@pytest.fixture
+def app_(tmp_path, monkeypatch):
+    monkeypatch.setenv("BILLS_DB", str(tmp_path / "bills.db"))
+    monkeypatch.chdir(tmp_path)  # thư mục uploads nằm trong tmp
+    monkeypatch.setattr(llm, "ocr_receipt", lambda path: RECEIPT)
+    monkeypatch.setattr(llm, "transcribe", lambda path, members=None: "chia đều")
+    from app.main import app
+
+    return app
+
+
+def _user(app, username, display):
+    c = TestClient(app)
+    r = c.post("/api/auth/register", json={"username": username, "display": display, "password": PW})
+    assert r.status_code == 200, r.text
+    return c
+
+
+def _befriend(a, a_name, b, b_name):
+    a.post("/api/friends/request", json={"username": b_name})
+    b.post("/api/friends/accept", json={"username": a_name})
+
+
+@pytest.fixture
+def world(app_):
+    """Chi tạo nhóm 'Đi ăn' gồm An, Bình, Chi. Trả về các client đã đăng nhập và id nhóm."""
+    chi, an, binh = _user(app_, "chi", "Chi"), _user(app_, "anan", "An"), _user(app_, "binh", "Bình")
+    _befriend(chi, "chi", an, "anan")
+    _befriend(chi, "chi", binh, "binh")
+    gid = chi.post("/api/groups", json={"name": "Đi ăn", "members": ["anan", "binh"]}).json()["id"]
+    return {"app": app_, "chi": chi, "an": an, "binh": binh, "gid": gid}
+
+
+def _create(client, gid, **over):
+    data = {"group_id": gid, "participants": "anan,binh,chi", "bank_id": "VCB", "account_no": "0123456789", "text": ""}
+    data.update(over)
+    files = {"image": ("bill.jpg", io.BytesIO(b"fake"), "image/jpeg")}
+    return client.post("/api/bills", data=data, files=files)
+
+
+def test_full_flow_with_questions_then_request(world, monkeypatch):
+    chi, an, gid = world["chi"], world["an"], world["gid"]
+    bill = _create(chi, gid).json()
+    assert bill["status"] == "draft" and bill["utterance"] == "chia đều"
+    assert bill["members"] == ["An", "Bình", "Chi"] and bill["payer"] == "Chi" and bill["owner"] == "chi"
+    assert bill["group"] == {"id": gid, "name": "Đi ăn"}
+
+    # Model 2 hỏi lại -> chưa được gửi yêu cầu
+    monkeypatch.setattr(llm, "parse_split", lambda u, r, m: SplitPlan(questions=["Bia ai uống?"]))
+    b = chi.post(f"/api/bills/{bill['id']}/split", json={}).json()
+    assert b["status"] == "needs_clarification"
+    assert chi.post(f"/api/bills/{bill['id']}/request").status_code == 409
+
+    # người dùng sửa câu, Model 2 hiểu: bia chỉ An với Bình
+    monkeypatch.setattr(
+        llm, "parse_split", lambda u, r, m: SplitPlan(assignments=[Assignment(index=1, participants=["An", "Bình"])])
+    )
+    b = chi.post(f"/api/bills/{bill['id']}/split", json={"utterance": "bia An với Bình"}).json()
+    assert b["status"] == "ready"
+    assert b["result"]["per_person"] == {"An": 233334, "Bình": 233333, "Chi": 133333}
+    assert b["result"]["total"] == 600000
+
+    b = chi.post(f"/api/bills/{bill['id']}/request").json()
+    assert b["status"] == "requested"
+    assert [(r["member"], r["username"]) for r in b["requests"]] == [("An", "anan"), ("Bình", "binh")]  # Chi đã trả quán
+    req = b["requests"][0]
+    assert req["qr_url"] == f"/api/pay/{req['token']}/qr.png" and len(req["code"]) == 6
+    png = an.get(req["qr_url"])  # mã QR tạo trong app: đúng tài khoản, số tiền, nội dung
+    assert png.status_code == 200 and png.headers["content-type"] == "image/png"
+    from app import qrparse
+
+    q = qrparse.read_vietqr_image(png.content)
+    assert (q.bin, q.account_no, q.amount, q.info) == ("970436", "0123456789", req["amount"], req["code"])
+
+    # hộp thư của An có đúng khoản của An
+    inbox = an.get("/api/my/requests").json()
+    assert len(inbox) == 1 and inbox[0]["amount"] == 233334 and inbox[0]["group"] == "Đi ăn" and inbox[0]["payer"] == "Chi"
+    assert chi.get("/api/my/requests").json() == []  # Chi không phải chuyển
+
+    info = an.get(f"/api/pay/{inbox[0]['token']}").json()
+    assert info["member"] == "An" and info["amount"] == req["amount"]
+    assert an.post(f"/api/pay/{inbox[0]['token']}/paid").json()["status"] == "claimed_paid"
+    b = chi.post(f"/api/bills/{bill['id']}/received", json={"member": "An"}).json()
+    assert next(r for r in b["requests"] if r["member"] == "An")["status"] == "received"
+    assert an.get("/api/my/requests").json()[0]["status"] == "received"
+
+
+def test_login_and_ownership_are_required(world):
+    chi, an, gid = world["chi"], world["an"], world["gid"]
+    anon = TestClient(world["app"])
+    assert _create(anon, gid).status_code == 401
+    bill = _create(chi, gid).json()
+    assert anon.get(f"/api/bills/{bill['id']}").status_code == 401
+    assert an.get(f"/api/bills/{bill['id']}").status_code == 403           # là thành viên nhưng không phải người tạo
+    assert an.post(f"/api/bills/{bill['id']}/split", json={}).status_code == 403
+    assert an.post(f"/api/bills/{bill['id']}/request").status_code == 403
+    assert an.post(f"/api/bills/{bill['id']}/received", json={"member": "An"}).status_code == 403
+    assert chi.get("/api/bills/khongco").status_code == 404
+
+
+def test_participants_rules(world):
+    chi, gid = world["chi"], world["gid"]
+    outsider = _user(world["app"], "nguoila", "Lạ")
+    assert _create(chi, gid, participants="chi").status_code == 400             # chỉ 1 người
+    assert _create(chi, gid, participants="anan,binh").status_code == 400         # thiếu người trả quán
+    assert _create(chi, gid, participants="anan,chi,nguoila").status_code == 400  # người ngoài nhóm
+    assert _create(outsider, gid).status_code == 404                           # không thuộc nhóm thì không thấy nhóm
+    assert _create(chi, "khongco").status_code == 404
+    b = _create(chi, gid, participants="chi,anan").json()                          # chỉ 2 người ăn bữa này
+    assert b["members"] == ["Chi", "An"] and "Bình" not in b["people"]
+    assert _create(chi, gid, participants="").json()["members"] == ["An", "Bình", "Chi"]  # trống = cả nhóm
+
+
+def test_rejects_bad_payee_and_file(world):
+    chi, gid = world["chi"], world["gid"]
+    assert _create(chi, gid, account_no="12ab").status_code == 400
+    files = {"image": ("bill.exe", io.BytesIO(b"x"), "application/octet-stream")}
+    data = {"group_id": gid, "bank_id": "VCB", "account_no": "0123456789"}
+    assert chi.post("/api/bills", data=data, files=files).status_code == 400
+
+
+def test_same_person_in_two_groups_keeps_bills_apart(world):
+    chi, an, binh, gid1 = world["chi"], world["an"], world["binh"], world["gid"]
+    gid2 = chi.post("/api/groups", json={"name": "Cà phê", "members": ["anan"]}).json()["id"]
+    assert {g["name"] for g in an.get("/api/groups").json()} == {"Đi ăn", "Cà phê"}
+    assert [g["name"] for g in binh.get("/api/groups").json()] == ["Đi ăn"]
+    # Bình không thuộc nhóm Cà phê nên không tạo/xem được
+    assert _create(binh, gid2, participants="binh,anan").status_code == 404
+
+    b1 = _create(chi, gid1).json()
+    b2 = _create(chi, gid2, participants="chi,anan").json()
+    assert b1["group"]["name"] == "Đi ăn" and b2["group"]["name"] == "Cà phê"
+    for b in (b1, b2):
+        chi.post(f"/api/bills/{b['id']}/split", json={})
+        chi.post(f"/api/bills/{b['id']}/request")
+    assert [x["id"] for x in an.get(f"/api/groups/{gid1}/bills").json()] == [b1["id"]]
+    assert [x["id"] for x in an.get(f"/api/groups/{gid2}/bills").json()] == [b2["id"]]
+    assert len(an.get("/api/my/requests").json()) == 2  # hộp thư gộp cả hai nhóm
+    assert len(binh.get("/api/my/requests").json()) == 1  # Bình chỉ ở bill nhóm Đi ăn
+    assert binh.get(f"/api/groups/{gid2}/bills").status_code == 404
+
+
+def test_group_history_hides_drafts_and_other_links(world):
+    chi, an, binh, gid = world["chi"], world["an"], world["binh"], world["gid"]
+    draft = _create(chi, gid).json()
+    assert an.get(f"/api/groups/{gid}/bills").json() == []            # bill nháp chỉ người tạo thấy
+    assert [x["id"] for x in chi.get(f"/api/groups/{gid}/bills").json()] == [draft["id"]]
+    chi.post(f"/api/bills/{draft['id']}/split", json={})
+    chi.post(f"/api/bills/{draft['id']}/request")
+    mine_an = an.get(f"/api/groups/{gid}/bills").json()[0]["mine"]
+    mine_binh = binh.get(f"/api/groups/{gid}/bills").json()[0]["mine"]
+    assert mine_an["token"] != mine_binh["token"]                      # mỗi người chỉ thấy link của mình
+    assert chi.get(f"/api/groups/{gid}/bills").json()[0]["mine"] is None
+
+
+def test_duplicate_display_names_are_disambiguated(app_):
+    chi = _user(app_, "chi", "Chi")
+    a1, a2 = _user(app_, "anan1", "An"), _user(app_, "anan2", "An")
+    _befriend(chi, "chi", a1, "anan1")
+    _befriend(chi, "chi", a2, "anan2")
+    gid = chi.post("/api/groups", json={"name": "G", "members": ["anan1", "anan2"]}).json()["id"]
+    b = _create(chi, gid, participants="chi,anan1,anan2").json()
+    assert b["members"] == ["Chi", "An (@anan1)", "An (@anan2)"]
+    assert b["people"]["An (@anan2)"] == "anan2"
+
+
+def test_invalid_token(world):
+    assert world["chi"].get("/api/pay/khongco").status_code == 404
+
+
+def test_pages_are_served(app_):
+    c = TestClient(app_)
+    assert c.get("/").status_code == 200
+    assert c.get("/pay/abc").status_code == 200

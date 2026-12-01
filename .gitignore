@@ -1,0 +1,10 @@
+.env
+logs/
+store/
+uploads/
+__pycache__/
+.pytest_cache/
+.venv/
+qr_out/
+data/*.zip
+.claude/

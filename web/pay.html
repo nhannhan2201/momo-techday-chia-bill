@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thanh toán phần chia bill</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main>
+  <h1>Thanh toán phần của bạn</h1>
+  <div id="root" class="muted">Đang tải...</div>
+</main>
+<script>
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const vnd = n => Number(n).toLocaleString('vi-VN') + 'đ';
+const token = location.pathname.split('/').filter(Boolean).pop();
+let info = null;
+
+async function load() {
+  const r = await fetch('/api/pay/' + encodeURIComponent(token));
+  if (!r.ok) { document.getElementById('root').textContent = 'Link không hợp lệ hoặc đã hết hạn.'; return; }
+  info = await r.json();
+  const done = info.status !== 'pending';
+  const msg = { claimed_paid: 'Bạn đã báo chuyển, đang chờ hệ thống xác minh tiền về.', received: 'Đã nhận tiền, cảm ơn bạn!' };
+  document.getElementById('root').className = '';
+  document.getElementById('root').innerHTML = `
+    <div class="card">
+      <p><b>${esc(info.member)}</b> cần chuyển cho <b>${esc(info.payer)}</b></p>
+      <p style="font-size:28px;margin:4px 0"><b>${vnd(info.amount)}</b></p>
+      <p class="muted">Phần của bạn trong hóa đơn ${vnd(info.total)}</p>
+    </div>
+    <div class="card">
+      <h2>Quét mã bằng app ngân hàng hoặc MoMo</h2>
+      <img class="qr" src="${esc(info.qr_url)}" alt="Mã VietQR">
+      <p class="muted">Hoặc chuyển thủ công:<br>${esc(info.payee.bank_name)} · STK <b>${esc(info.payee.account_no)}</b>
+      ${info.payee.account_name ? '<br>Tên: <b>' + esc(info.payee.account_name) + '</b>' : ''}
+      ${info.payee.label ? '<br>Tài khoản: <b>' + esc(info.payee.label) + '</b>' : ''}
+      <br>Nội dung chuyển khoản: <b>${esc(info.code)}</b> (đã điền sẵn khi quét mã, đừng sửa)</p>
+      <button class="alt" onclick="navigator.clipboard&&navigator.clipboard.writeText('${esc(info.payee.account_no)}')">Chép số tài khoản</button>
+    </div>
+    <div class="card">
+      <h2>Hóa đơn</h2>
+      <table>${info.items.map(i => `<tr><td>${esc(i.name)} x${i.qty}</td><td class="n">${vnd(i.total)}</td></tr>`).join('')}</table>
+    </div>
+    <div id="act">${done
+      ? `<p class="${info.status === 'received' ? 'ok' : 'warn'}">${msg[info.status]}</p>`
+      : '<button id="paid">Tôi đã chuyển</button>'}
+      ${info.demo && info.status !== 'received' ? '<button class="alt" id="sim">Mô phỏng đã chuyển (demo)</button><p class="muted">Chế độ demo: tạo một giao dịch ngân hàng giả đúng số tiền và đúng mã để xem luồng đối soát.</p>' : ''}</div>`;
+  const b = document.getElementById('paid');
+  if (b) b.onclick = async () => {
+    b.disabled = true;
+    await fetch('/api/pay/' + encodeURIComponent(token) + '/paid', { method: 'POST' });
+    document.getElementById('act').innerHTML = '<p class="warn">Đã báo chuyển, đang chờ hệ thống xác minh tiền về.</p>';
+  };
+  const sim = document.getElementById('sim');
+  if (sim) sim.onclick = async () => { sim.disabled = true; await fetch('/api/pay/' + encodeURIComponent(token) + '/simulate', { method: 'POST' }); load(); };
+}
+load();
+</script>
+</body>
+</html>

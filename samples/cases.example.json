@@ -1,0 +1,15 @@
+[
+  {
+    "name": "bill1 - Nam không uống bia",
+    "image": "samples/bill1.jpg",
+    "members": ["Nam", "Khanh", "Nhân"],
+    "text": "Nam không uống bia, còn lại chia đều",
+    "expected": {"Nam": 153333, "Khanh": 253334, "Nhân": 253333}
+  },
+  {
+    "name": "bill2 - dùng giọng nói, chưa có đáp án",
+    "image": "samples/bill2.jpg",
+    "members": ["Nam", "Khanh", "Nhân"],
+    "audio": "samples/bill2.m4a"
+  }
+]

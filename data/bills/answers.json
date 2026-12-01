@@ -1,0 +1,104 @@
+{
+  "bill_01_lau": {
+    "shop": "QUÁN LẨU NẤM ĐỒNG QUÊ",
+    "items": [
+      {
+        "name": "Lẩu nấm thập cẩm",
+        "qty": 1,
+        "price": 389000
+      },
+      {
+        "name": "Bò Mỹ thái lát",
+        "qty": 2,
+        "price": 159000
+      },
+      {
+        "name": "Rau nấm thêm",
+        "qty": 2,
+        "price": 45000
+      },
+      {
+        "name": "Bia Tiger",
+        "qty": 6,
+        "price": 25000
+      },
+      {
+        "name": "Trà đá",
+        "qty": 4,
+        "price": 5000
+      }
+    ],
+    "subtotal": 967000,
+    "discount": 0,
+    "vat": 77360,
+    "total": 1044360
+  },
+  "bill_02_cafe": {
+    "shop": "CÀ PHÊ PHỐ CŨ",
+    "items": [
+      {
+        "name": "Cà phê sữa đá",
+        "qty": 2,
+        "price": 35000
+      },
+      {
+        "name": "Bạc xỉu",
+        "qty": 1,
+        "price": 39000
+      },
+      {
+        "name": "Trà đào cam sả",
+        "qty": 1,
+        "price": 45000
+      },
+      {
+        "name": "Bánh mì que",
+        "qty": 3,
+        "price": 15000
+      }
+    ],
+    "subtotal": 199000,
+    "discount": 19900,
+    "vat": 0,
+    "total": 179100
+  },
+  "bill_03_nuong": {
+    "shop": "NHÀ HÀNG NƯỚNG HÀN QUỐC SEOUL",
+    "items": [
+      {
+        "name": "Ba chỉ heo nướng",
+        "qty": 3,
+        "price": 129000
+      },
+      {
+        "name": "Sườn bò ướp sốt",
+        "qty": 2,
+        "price": 219000
+      },
+      {
+        "name": "Cơm trộn Bibimbap",
+        "qty": 2,
+        "price": 89000
+      },
+      {
+        "name": "Canh kim chi",
+        "qty": 1,
+        "price": 79000
+      },
+      {
+        "name": "Soju vị đào",
+        "qty": 3,
+        "price": 89000
+      },
+      {
+        "name": "Nước ngọt",
+        "qty": 2,
+        "price": 20000
+      }
+    ],
+    "subtotal": 1389000,
+    "discount": 0,
+    "vat": 111120,
+    "total": 1500120
+  }
+}

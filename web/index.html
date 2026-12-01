@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trợ lý chia bill</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main>
+  <h1>Trợ lý chia bill</h1>
+  <p class="muted">Chụp hóa đơn, nói hoặc gõ cách chia. AI hiểu, tính tiền, rồi gửi mã chuyển khoản cho từng người.</p>
+
+  <p id="nav" class="muted"></p>
+
+  <section id="inbox" class="card hidden">
+    <h2>Khoản tôi cần chuyển</h2>
+    <table id="inboxlist"></table>
+  </section>
+
+  <p id="needlogin" class="card hidden">Bạn cần <a href="/account">đăng nhập</a> để tạo bill và xem các khoản cần chuyển.</p>
+
+  <form id="f1" class="card hidden">
+    <h2>1. Hóa đơn và nhóm</h2>
+    <label>Nhóm</label>
+    <select name="group_id" id="group" required></select>
+    <label>Ai tham gia bill này (bạn là người trả quán và nhận tiền lại)</label>
+    <div id="who"></div>
+    <input type="hidden" name="participants" id="participants">
+    <label>Ảnh hóa đơn</label>
+    <input type="file" name="image" accept="image/*" capture="environment" required>
+    <label>Nhận tiền vào</label>
+    <select name="payee_id" id="payee"></select>
+    <div id="otherpayee" class="hidden">
+      <label>Chụp ảnh mã QR nhận tiền (của quán hoặc của người trả quán), chỉ dùng cho bill này</label>
+      <input type="file" id="qrfile" accept="image/*" capture="environment">
+      <input type="hidden" name="payload">
+      <div id="qrinfo" class="muted"></div>
+      <p class="muted" style="margin:8px 0 0">Hoặc tự nhập (ví MoMo phải chụp QR):</p>
+      <div class="row">
+        <div style="flex:1;min-width:120px"><label>Mã ngân hàng hoặc BIN</label><input name="bank_id" placeholder="VCB, MB, 970436..."></div>
+        <div style="flex:2;min-width:160px"><label>Số tài khoản</label><input name="account_no" inputmode="numeric"></div>
+      </div>
+      <label>Tên chủ tài khoản (không bắt buộc)</label>
+      <input name="account_name">
+    </div>
+    <label>Cách chia (gõ chữ, để trống thì chia đều)</label>
+    <textarea name="text" placeholder="Ví dụ: Hùng trả hết tiền bia, còn lại chia đều"></textarea>
+    <label>Hoặc tải file ghi âm (mp3, m4a, wav)</label>
+    <input type="file" name="audio" accept="audio/*">
+    <button id="b1" type="submit">Đọc hóa đơn</button>
+    <div id="e1" class="err"></div>
+  </form>
+
+  <section id="s2" class="card hidden">
+    <h2>2. Hóa đơn đọc được</h2>
+    <div id="receipt"></div>
+    <label>Câu chia (sửa nếu AI nghe sai, rồi bấm Tính tiền)</label>
+    <textarea id="utt"></textarea>
+    <button id="b2">Tính tiền</button>
+    <div id="e2" class="err"></div>
+  </section>
+
+  <section id="s3" class="card hidden">
+    <h2>3. Kết quả chia</h2>
+    <div id="questions"></div>
+    <div id="plan" class="muted"></div>
+    <table id="amounts"></table>
+    <div id="warnings" class="warn"></div>
+    <button id="b3" disabled>Gửi yêu cầu cho từng người</button>
+    <div id="e3" class="err"></div>
+  </section>
+
+  <section id="s4" class="card hidden">
+    <h2>4. Theo dõi thanh toán</h2>
+    <p class="muted">Gửi link riêng cho từng người. Họ quét mã bằng app ngân hàng hoặc MoMo rồi bấm "Tôi đã chuyển".</p>
+    <div id="sum"></div>
+    <table id="reqs"></table>
+  </section>
+
+  <section id="unmatchedbox" class="card hidden">
+    <h2>Giao dịch chưa khớp</h2>
+    <p class="muted">Tiền vào tài khoản nhưng không tự tính được (không có mã, sai số tiền, hoặc khoản đã nhận). Gán tay nếu đúng số tiền, hoặc bỏ qua nếu không liên quan.</p>
+    <div id="unmatched"></div>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const vnd = n => Number(n).toLocaleString('vi-VN') + 'đ';
+const STATUS = { pending: 'Chưa chuyển', claimed_paid: 'Báo đã chuyển (chờ xác minh)', received: 'Đã nhận tiền' };
+let bill = null, timer = null;
+
+async function api(url, opts) {
+  const r = await fetch(url, opts);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail || r.status));
+  return j;
+}
+
+function render() {
+  if (!bill) return;
+  history.replaceState(null, '', '#bill=' + bill.id);
+  $('#s2').classList.remove('hidden');
+  const rc = bill.receipt;
+  $('#receipt').innerHTML = '<table>' + rc.items.map((it, i) =>
+    `<tr><td>[${i}] ${esc(it.name)} x${it.qty}</td><td class="n">${vnd(it.total)}</td></tr>`).join('') +
+    `<tr><td class="muted">VAT ${vnd(rc.vat)} · phí phục vụ ${vnd(rc.service_fee)} · giảm ${vnd(rc.discount)}</td>` +
+    `<td class="n"><b>${rc.total == null ? '' : vnd(rc.total)}</b></td></tr></table>`;
+  if (document.activeElement !== $('#utt')) $('#utt').value = bill.utterance;
+
+  if (bill.result) {
+    $('#s3').classList.remove('hidden');
+    $('#questions').innerHTML = bill.questions.length
+      ? '<p><b>AI cần bạn làm rõ</b> (sửa câu chia ở trên rồi bấm Tính tiền lại):</p>' + bill.questions.map(q => `<div class="q">${esc(q)}</div>`).join('') : '';
+    const names = bill.receipt.items.map(i => i.name);
+    $('#plan').innerHTML = bill.plan.assignments.length
+      ? 'AI hiểu: ' + bill.plan.assignments.map(a => `${esc(names[a.index] || '?')} → ${esc(a.participants.join(', '))}`).join('; ') + '. Các món còn lại chia đều cả nhóm.'
+      : 'AI hiểu: chia đều tất cả các món cho cả nhóm.';
+    $('#amounts').innerHTML = Object.entries(bill.result.per_person).map(([m, a]) =>
+      `<tr><td>${esc(m)}${m === bill.payer ? ' <span class="muted">(đã trả quán)</span>' : ''}</td><td class="n"><b>${vnd(a)}</b></td></tr>`).join('') +
+      `<tr><td class="muted">Tổng</td><td class="n">${vnd(bill.result.total)}</td></tr>`;
+    $('#warnings').innerHTML = bill.result.warnings.map(w => '! ' + esc(w)).join('<br>');
+    $('#b3').disabled = bill.status !== 'ready';
+    $('#b3').classList.toggle('hidden', bill.status === 'requested');
+  }
+  if (bill.status === 'requested') {
+    $('#s4').classList.remove('hidden');
+    const sm = bill.summary;
+    $('#sum').innerHTML = sm ? `<p><b>Đã nhận ${vnd(sm.received)} trên ${vnd(sm.expected)}</b>` +
+      (sm.by_hand ? ` <span class="muted">(${vnd(sm.by_bank)} khớp từ ngân hàng, ${vnd(sm.by_hand)} do bạn xác nhận tay)</span>` : '') +
+      (sm.settled ? ' <span class="ok">Hoàn tất</span>' : '') + '</p>' +
+      (sm.outstanding.length ? '<p class="muted">Còn thiếu: ' + sm.outstanding.map(o => `${esc(o.member)} ${vnd(o.missing)}`).join(', ') + '</p>' : '') +
+      (sm.consistent === false ? '<p class="warn">Tổng các khoản không khớp hóa đơn, hãy kiểm tra lại.</p>' : '') : '';
+    $('#reqs').innerHTML = bill.requests.map(r => {
+      const link = location.origin + '/pay/' + r.token;
+      const got = (r.paid_amount || 0) + (r.manual_amount || 0);
+      return `<tr><td>${esc(r.member)}<br><span class="muted">${vnd(got)} / ${vnd(r.amount)} · mã ${esc(r.code)}</span></td>
+        <td><span class="${r.status === 'received' ? 'ok' : ''}">${STATUS[r.status]}</span><br>
+        <a class="link" href="${esc(link)}" target="_blank">Link riêng</a></td>
+        <td class="n"><button class="alt" onclick="copyLink('${esc(link)}')">Chép link</button>
+        ${r.status !== 'received' ? `<button class="alt" onclick="act('received','${esc(r.member)}')">Đã nhận (xác nhận tay)</button>` : ''}</td></tr>`;
+    }).join('');
+    if (!timer) timer = setInterval(refresh, 5000);
+  }
+}
+
+async function refresh() { try { bill = await api('/api/bills/' + bill.id); render(); } catch (e) {} }
+function copyLink(l) { navigator.clipboard && navigator.clipboard.writeText(l); }
+async function act(kind, member) {
+  bill = await api('/api/bills/' + bill.id + '/' + kind, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ member }) });
+  render();
+}
+async function loadUnmatched() {
+  const u = await api('/api/transactions/unmatched');
+  $('#unmatchedbox').classList.toggle('hidden', !u.transactions.length);
+  $('#unmatched').innerHTML = u.transactions.map(t =>
+    `<div class="row"><span><b>${vnd(t.amount)}</b> · ${esc(t.at)}<br><span class="muted">${esc(t.content)}</span><br><span class="warn">${esc(t.hint)}</span></span>
+     <select id="as_${esc(t.id)}">${u.targets.map(x => `<option value="${esc(x.bill_id)}|${esc(x.member)}">${esc(x.member)} (thiếu ${vnd(x.missing)})</option>`).join('')}</select>
+     <button data-tx="${esc(t.id)}">Gán</button><button class="alt" data-skip="${esc(t.id)}">Bỏ qua</button></div>`).join('');
+}
+document.addEventListener('click', async ev => {
+  const sk = ev.target.closest('button[data-skip]');
+  if (sk) {
+    try { await api('/api/transactions/' + encodeURIComponent(sk.dataset.skip) + '/dismiss', { method: 'POST' }); await loadUnmatched(); }
+    catch (e) { alert(e.message); }
+    return;
+  }
+  const b = ev.target.closest('button[data-tx]');
+  if (!b) return;
+  const [bill_id, member] = document.getElementById('as_' + b.dataset.tx).value.split('|');
+  try {
+    await api('/api/transactions/' + encodeURIComponent(b.dataset.tx) + '/assign', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bill_id, member }) });
+    await loadUnmatched(); if (bill) await refresh();
+  } catch (e) { alert(e.message); }
+});
+
+$('#qrfile').addEventListener('change', async ev => {
+  const f = ev.target.files[0];
+  const out = $('#qrinfo');
+  if (!f) return;
+  out.className = 'muted'; out.textContent = 'Đang đọc mã QR...';
+  const fd = new FormData(); fd.append('image', f);
+  try {
+    const q = await api('/api/qr/decode', { method: 'POST', body: fd });
+    const set = (n, v) => { $('#f1 [name=' + n + ']').value = v; };
+    $('#f1 [name=payload]').value = q.payload; set('bank_id', q.bank_id); set('account_no', q.account_no); set('account_name', q.account_name || '');
+    const masked = q.account_no.length > 4 ? '••••' + q.account_no.slice(-4) : q.account_no;
+    out.className = 'ok';
+    out.innerHTML = 'Đọc được: <b>' + esc(q.account_name || '(không có tên)') + '</b> · ngân hàng ' + esc(q.bank_id) + ' · STK ' + esc(masked) +
+      '<br><span class="muted">Hãy kiểm tra đúng người nhận trước khi tiếp tục.</span>' +
+      (q.has_amount ? '<br><span class="warn">Mã này đã có sẵn số tiền (' + vnd(q.amount) + '), có thể không dùng được để chia.</span>' : '');
+  } catch (e) {
+    out.className = 'err'; out.textContent = e.message + ' (bạn có thể nhập tay bên dưới)';
+  }
+});
+
+let groups = [];
+function renderWho() {
+  const g = groups.find(x => x.id === $('#group').value);
+  $('#who').innerHTML = g ? g.members.map(m =>
+    `<label class="row"><input type="checkbox" class="pm" value="${esc(m.username)}" checked> ${esc(m.display)} <span class="muted">@${esc(m.username)}</span></label>`).join('') : '';
+}
+$('#group').addEventListener('change', renderWho);
+
+async function loadInbox() {
+  const list = await api('/api/my/requests');
+  $('#inbox').classList.toggle('hidden', !list.length);
+  $('#inboxlist').innerHTML = list.map(r =>
+    `<tr><td>${esc(r.group)} · chuyển cho ${esc(r.payer)}<br><span class="muted">${esc(r.created)}</span></td>
+     <td class="n"><b>${vnd(r.amount)}</b><br><span class="${r.status === 'received' ? 'ok' : ''}">${STATUS[r.status]}</span></td>
+     <td class="n">${r.status === 'received' ? '' : `<a href="/pay/${esc(r.token)}"><button type="button">Chuyển tiền</button></a>`}</td></tr>`).join('');
+}
+
+async function loadPayees() {
+  const list = await api('/api/payees');
+  $('#payee').innerHTML = list.map(p => `<option value="${esc(p.id)}"${p.is_default ? ' selected' : ''}>${esc(p.label)} · ${esc(p.bank_name)} ${esc(p.account_masked)}</option>`).join('') +
+    '<option value="">Chụp QR khác hoặc nhập tay cho bill này</option>';
+  togglePayee();
+}
+function togglePayee() { $('#otherpayee').classList.toggle('hidden', $('#payee').value !== ''); }
+$('#payee').addEventListener('change', togglePayee);
+
+async function start() {
+  let me;
+  try { me = await api('/api/me'); } catch { $('#needlogin').classList.remove('hidden'); return; }
+  $('#nav').innerHTML = `Xin chào <b>${esc(me.display)}</b> · <a href="/account">Bạn bè và nhóm</a>`;
+  groups = await api('/api/groups');
+  if (!groups.length) { $('#needlogin').innerHTML = 'Bạn chưa có nhóm. Vào <a href="/account">Bạn bè và nhóm</a> để kết bạn và tạo nhóm.'; $('#needlogin').classList.remove('hidden'); }
+  else {
+    $('#group').innerHTML = groups.map(g => `<option value="${esc(g.id)}">${esc(g.name)} (${g.members.length} người)</option>`).join('');
+    renderWho();
+    await loadPayees();
+    $('#f1').classList.remove('hidden');
+  }
+  loadInbox().catch(() => {}); loadUnmatched().catch(() => {});
+  setInterval(() => { loadInbox().catch(() => {}); loadUnmatched().catch(() => {}); }, 10000);
+  const m = location.hash.match(/bill=([\w-]+)/);
+  if (m) { try { bill = await api('/api/bills/' + m[1]); render(); } catch (e) {} }
+}
+
+$('#f1').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  $('#participants').value = [...document.querySelectorAll('.pm:checked')].map(c => c.value).join(',');
+  $('#e1').textContent = ''; $('#b1').disabled = true; $('#b1').textContent = 'Đang đọc...';
+  try { bill = await api('/api/bills', { method: 'POST', body: new FormData(ev.target) }); render(); $('#s2').scrollIntoView(); }
+  catch (e) { $('#e1').textContent = e.message; }
+  $('#b1').disabled = false; $('#b1').textContent = 'Đọc hóa đơn';
+});
+
+$('#b2').addEventListener('click', async () => {
+  $('#e2').textContent = ''; $('#b2').disabled = true; $('#b2').textContent = 'Đang tính...';
+  try {
+    bill = await api('/api/bills/' + bill.id + '/split', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ utterance: $('#utt').value }) });
+    render(); $('#s3').scrollIntoView();
+  } catch (e) { $('#e2').textContent = e.message; }
+  $('#b2').disabled = false; $('#b2').textContent = 'Tính tiền';
+});
+
+$('#b3').addEventListener('click', async () => {
+  $('#e3').textContent = '';
+  try { bill = await api('/api/bills/' + bill.id + '/request', { method: 'POST' }); render(); $('#s4').scrollIntoView(); }
+  catch (e) { $('#e3').textContent = e.message; }
+});
+
+start();
+</script>
+</body>
+</html>
