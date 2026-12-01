@@ -40,6 +40,7 @@ def compute_split(
     members: list[str],
     payer: str | None = None,
     round_to: int = 100,
+    extras_by_share: bool = True,
 ) -> SplitResult:
     """Tính tiền từng người.
 
@@ -86,11 +87,12 @@ def compute_split(
                 ShareLine(index=i, name=item.name, share_num=weights[p] // g, share_den=total_w // g, amount=v)
             )
 
-    # VAT, phí phục vụ, giảm giá chia theo tỷ lệ phần món của từng người
+    # VAT, phí phục vụ, giảm giá chia theo tỷ lệ phần món của từng người (hoặc chia đều nếu tắt extras_by_share)
     extras = receipt.vat + receipt.service_fee - receipt.discount
     per_person = dict(subtotal)
     if extras:
-        weights = subtotal if any(v > 0 for v in subtotal.values()) else {m: 1 for m in members}
+        by_share = extras_by_share and any(v > 0 for v in subtotal.values())
+        weights = subtotal if by_share else {m: 1 for m in members}
         for p, v in distribute(extras, weights).items():
             per_person[p] += v
 

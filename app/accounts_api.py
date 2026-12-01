@@ -6,7 +6,7 @@ import os
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Response
 from pydantic import BaseModel
 
-from . import accounts
+from . import accounts, limits
 
 router = APIRouter(prefix="/api")
 COOKIE = "sid"
@@ -45,6 +45,7 @@ class RegisterBody(BaseModel):
     username: str
     display: str
     password: str
+    phone: str = ""
 
 
 class LoginBody(BaseModel):
@@ -59,11 +60,19 @@ class UserBody(BaseModel):
 class GroupBody(BaseModel):
     name: str
     members: list[str] = []
+    icon: str = ""  # linh vật của nhóm: lennao, do, tang2, dangnghe
+    auto_remind: bool = True
+
+
+class GroupPatch(BaseModel):
+    name: str | None = None
+    icon: str | None = None
+    auto_remind: bool | None = None
 
 
 @router.post("/auth/register")
 def register(body: RegisterBody, resp: Response):
-    username = _run(accounts.register, body.username, body.display, body.password)
+    username = _run(accounts.register, body.username, body.display, body.password, body.phone)
     sid = _run(accounts.login, username, body.password)
     _set_cookie(resp, sid)
     return {"username": username, "display": body.display.strip(), "token": sid}
@@ -71,7 +80,15 @@ def register(body: RegisterBody, resp: Response):
 
 @router.post("/auth/login")
 def login(body: LoginBody, resp: Response):
-    sid = _run(accounts.login, body.username, body.password)
+    key = (body.username or "").strip().lower()
+    if limits.login_blocked(key):
+        raise HTTPException(429, "Sai mật khẩu quá nhiều lần. Thử lại sau ít phút nhé")
+    try:
+        sid = accounts.login(body.username, body.password)
+    except accounts.AccountError as e:
+        limits.login_failed(key)
+        raise HTTPException(400, str(e)) from e
+    limits.login_ok(key)
     _set_cookie(resp, sid)
     return {**accounts.user_by_session(sid), "token": sid}
 
@@ -126,9 +143,20 @@ def groups(user: dict = Depends(current_user)):
 
 @router.post("/groups")
 def group_create(body: GroupBody, user: dict = Depends(current_user)):
-    return _run(accounts.create_group, user["username"], body.name, body.members)
+    return _run(accounts.create_group, user["username"], body.name, body.members, body.icon, body.auto_remind)
 
 
 @router.post("/groups/{gid}/members")
 def group_add(gid: str, body: UserBody, user: dict = Depends(current_user)):
     return _run(accounts.add_group_member, user["username"], gid, body.username)
+
+
+@router.patch("/groups/{gid}")
+def group_update(gid: str, body: GroupPatch, user: dict = Depends(current_user)):
+    return _run(accounts.update_group, user["username"], gid, body.name, body.icon, body.auto_remind)
+
+
+@router.post("/groups/{gid}/leave")
+def group_leave(gid: str, user: dict = Depends(current_user)):
+    _run(accounts.leave_group, user["username"], gid)
+    return {"ok": True}

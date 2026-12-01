@@ -47,6 +47,7 @@ class Item(BaseModel):
 
 class Receipt(BaseModel):
     items: list[Item]
+    store: Optional[str] = None  # tên quán in trên hóa đơn (nếu đọc được), dùng làm tên kèo mặc định
     vat: int = 0
     service_fee: int = 0
     discount: int = 0  # số dương, sẽ được trừ đi

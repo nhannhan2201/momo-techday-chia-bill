@@ -9,10 +9,12 @@ Khuôn JSON:
   "vat": 0,
   "service_fee": 0,
   "discount": 0,
-  "total": 0
+  "total": 0,
+  "store": "tên quán"
 }
 
 Quy tắc:
+- "store": tên quán/nhà hàng in trên đầu hóa đơn (ngắn gọn, giữ dấu tiếng Việt). Không thấy thì để null.
 - Mọi số tiền là số nguyên đồng, không có dấu chấm, phẩy hay chữ "đ" (120.000đ -> 120000).
 - "total" của mỗi món là thành tiền của dòng đó (đã nhân số lượng).
 - "vat", "service_fee" là số tiền (không phải phần trăm). Không có thì để 0.
