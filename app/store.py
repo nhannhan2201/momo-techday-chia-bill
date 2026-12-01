@@ -31,6 +31,10 @@ def _conn() -> sqlite3.Connection:
             is_default INTEGER NOT NULL DEFAULT 0, UNIQUE (owner, bin, account_no));
         CREATE TABLE IF NOT EXISTS bank_txs (tx_id TEXT PRIMARY KEY, amount INTEGER NOT NULL, content TEXT NOT NULL,
             account_no TEXT NOT NULL, at TEXT NOT NULL, state TEXT NOT NULL, bill_id TEXT, member TEXT, owner TEXT);
+        CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY, username TEXT NOT NULL, kind TEXT NOT NULL,
+            title TEXT NOT NULL, body TEXT NOT NULL, data TEXT NOT NULL, created TEXT NOT NULL,
+            read INTEGER NOT NULL DEFAULT 0);
+        CREATE INDEX IF NOT EXISTS notif_user ON notifications (username, created);
         CREATE TABLE IF NOT EXISTS group_members (group_id TEXT NOT NULL, username TEXT NOT NULL,
             PRIMARY KEY (group_id, username));
         """

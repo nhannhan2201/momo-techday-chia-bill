@@ -1,7 +1,9 @@
-"""API đăng ký, đăng nhập, bạn bè, nhóm. Phiên đăng nhập lưu bằng cookie httponly."""
+"""API đăng ký, đăng nhập, bạn bè, nhóm.
+Phiên đăng nhập: web dùng cookie httponly; app di động dùng header `Authorization: Bearer <token>`
+(token trả về trong trường `token` khi đăng ký hoặc đăng nhập; chính là mã phiên)."""
 import os
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Response
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Response
 from pydantic import BaseModel
 
 from . import accounts
@@ -10,8 +12,16 @@ router = APIRouter(prefix="/api")
 COOKIE = "sid"
 
 
-def current_user(sid: str | None = Cookie(None, alias=COOKIE)) -> dict:
-    user = accounts.user_by_session(sid)
+def _session_id(cookie_sid: str | None, authorization: str | None) -> str | None:
+    if authorization and authorization.lower().startswith("bearer "):
+        return authorization[7:].strip() or None
+    return cookie_sid
+
+
+def current_user(
+    sid: str | None = Cookie(None, alias=COOKIE), authorization: str | None = Header(None)
+) -> dict:
+    user = accounts.user_by_session(_session_id(sid, authorization))
     if not user:
         raise HTTPException(401, "Cần đăng nhập")
     return user
@@ -54,19 +64,23 @@ class GroupBody(BaseModel):
 @router.post("/auth/register")
 def register(body: RegisterBody, resp: Response):
     username = _run(accounts.register, body.username, body.display, body.password)
-    _set_cookie(resp, _run(accounts.login, username, body.password))
-    return {"username": username, "display": body.display.strip()}
+    sid = _run(accounts.login, username, body.password)
+    _set_cookie(resp, sid)
+    return {"username": username, "display": body.display.strip(), "token": sid}
 
 
 @router.post("/auth/login")
 def login(body: LoginBody, resp: Response):
     sid = _run(accounts.login, body.username, body.password)
     _set_cookie(resp, sid)
-    return accounts.user_by_session(sid)
+    return {**accounts.user_by_session(sid), "token": sid}
 
 
 @router.post("/auth/logout")
-def logout(resp: Response, sid: str | None = Cookie(None, alias=COOKIE)):
+def logout(
+    resp: Response, sid: str | None = Cookie(None, alias=COOKIE), authorization: str | None = Header(None)
+):
+    sid = _session_id(sid, authorization)
     if sid:
         accounts.logout(sid)
     resp.delete_cookie(COOKIE)

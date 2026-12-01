@@ -16,7 +16,7 @@ from contextlib import closing
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel
 
-from . import store
+from . import notifications, store
 from .accounts_api import current_user
 from .vietqr import strip_accents
 
@@ -33,6 +33,7 @@ def received_total(req: dict) -> int:
 def _refresh(req: dict) -> None:
     if received_total(req) >= req["amount"]:
         req["status"] = "received"
+        req.setdefault("paid_at", time.strftime("%Y-%m-%d %H:%M:%S"))  # để xếp hạng "ai trả nhanh nhất"
     elif req["status"] != "claimed_paid":
         req["status"] = "pending"
 
@@ -61,7 +62,12 @@ def summary(bill: dict) -> dict:
 
 
 def new_request_fields() -> dict:
-    return {"paid_amount": 0, "manual_amount": 0, "txs": []}
+    """sent_at: lúc gửi yêu cầu. opened_at: lần đầu người trả mở khoản này. agreed_at: bấm "đồng ý phần này".
+    paid_at: lúc đủ tiền (đặt trong _refresh). reminders: các lần nhắc đã gửi."""
+    return {
+        "paid_amount": 0, "manual_amount": 0, "txs": [],
+        "sent_at": time.strftime("%Y-%m-%d %H:%M:%S"), "opened_at": None, "agreed_at": None, "reminders": [],
+    }
 
 
 # ---------- giao dịch từ ngân hàng ----------
@@ -129,8 +135,15 @@ def _insert(tx: dict, state: str, bill_id=None, member=None, owner=None) -> None
 def _credit(bill: dict, req: dict, tx: dict) -> None:
     req["paid_amount"] = req.get("paid_amount", 0) + tx["amount"]
     req.setdefault("txs", []).append({"id": tx["id"], "amount": tx["amount"], "at": tx["at"]})
+    was = req["status"]
     _refresh(req)
     store.save(bill)
+    if was != "received" and req["status"] == "received" and bill.get("owner"):
+        notifications.notify(
+            bill["owner"], "received", f"{req['member']} đã trả {notifications.money(req['amount'])}",
+            f"Tiền về khớp mã {req['code']} cho kèo {bill.get('title') or ''}".strip(),
+            {"bill_id": bill["id"], "member": req["member"]},
+        )
 
 
 def apply(tx: dict) -> dict:
