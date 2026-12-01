@@ -200,6 +200,13 @@ def test_login_is_rate_limited(crew):
     for _ in range(5):
         assert c.post("/api/auth/login", json={"username": "nam", "password": "sai"}).status_code == 400
     assert c.post("/api/auth/login", json={"username": "nam", "password": PW}).status_code == 429
+    # người khác (máy khác) dùng chung tài khoản vẫn đăng nhập được
+    other = {"X-Forwarded-For": "203.0.113.9"}
+    assert c.post("/api/auth/login", json={"username": "nam", "password": PW}, headers=other).status_code == 200
+    # nhưng dò mật khẩu từ rất nhiều máy thì khóa cả tài khoản
+    for i in range(30):
+        c.post("/api/auth/login", json={"username": "nam", "password": "sai"}, headers={"X-Forwarded-For": f"198.51.100.{i}"})
+    assert c.post("/api/auth/login", json={"username": "nam", "password": PW}, headers=other).status_code == 429
 
 
 def test_story_seed_matches_spec(app_):
@@ -221,3 +228,30 @@ def test_story_seed_matches_spec(app_):
     assert rc["awards"][1]["why"] == "Trung bình 3,5 ngày" and rc["awards"][2]["why"] == "Gọi 4 lần trong tháng"
     t = c.get(f"/api/bills/{seed.STORY_MARKER}/tracking").json()
     assert (t["collected"], t["remaining"]) == (439700, 683500) and [x["member"] for x in t["ranking"]] == ["Minh", "Thảo"]
+    # hộp thông báo có sẵn tin (3 tin chưa đọc), nhóm có kèo gần nhất đứng đầu, trang trả tiền mới mở được
+    assert h["unread_notifications"] == 3 and len(c.get("/api/notifications").json()) == 6
+    assert c.get("/api/groups").json()[0]["name"] == "Hội Lẩu Bách Khoa"
+    page = c.get(f"/pay/{lau['requests'][0]['token']}")
+    assert page.status_code == 200 and "/static/app/pay.js" in page.text
+    assert "/static/app/core.js" in c.get("/").text and c.get("/api/me/qr.png").headers["content-type"] == "image/png"
+    # tháng mới mới có 1 kèo (chưa đủ 3): tổng kết mặc định vẫn kể tháng 11, chọn tháng mới thì xem được
+    store.save({**lau, "id": "keo-thang-sau", "created": "2027-01-05 12:00:00", "requests": []})
+    rc = c.get("/api/recap").json()
+    assert rc["month"] == "2026-11" and rc["months"][:2] == ["2027-01", "2026-11"]
+    assert c.get("/api/recap?month=2027-01").json()["bills"] == 1
+
+
+def test_change_password_and_shared_demo_guard(crew, monkeypatch):
+    lan = crew["lan"]
+    assert lan.post("/api/auth/password", json={"old": "sai", "new": "matkhaumoi"}).status_code == 400
+    assert lan.post("/api/auth/password", json={"old": PW, "new": "123"}).status_code == 400
+    assert lan.post("/api/auth/password", json={"old": PW, "new": "matkhaumoi"}).status_code == 200
+    c = TestClient(crew["app"])
+    assert c.post("/api/auth/login", json={"username": "lan", "password": PW}).status_code == 400
+    assert c.post("/api/auth/login", json={"username": "lan", "password": "matkhaumoi"}).status_code == 200
+    # tài khoản dùng thử dùng chung: không đổi mật khẩu, không rời nhóm mẫu
+    monkeypatch.setenv("SEED_DEMO", "1")
+    nam = crew["nam"]
+    g = nam.post("/api/groups", json={"name": "Nhóm thử", "members": ["lan"]}).json()
+    assert nam.post("/api/auth/password", json={"old": PW, "new": "matkhaumoi"}).status_code == 403
+    assert nam.post(f"/api/groups/{g['id']}/leave").status_code == 403

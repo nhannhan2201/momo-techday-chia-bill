@@ -97,6 +97,19 @@ def get_settings(username: str) -> dict:
     return p["settings"] if p else dict(DEFAULT_SETTINGS)
 
 
+def change_password(username: str, old: str, new: str) -> None:
+    """Đổi mật khẩu: phải đúng mật khẩu cũ."""
+    if len(new or "") < 6:
+        raise AccountError("Mật khẩu mới tối thiểu 6 ký tự")
+    with closing(store._conn()) as c:
+        row = c.execute("SELECT pw FROM users WHERE username=?", (username,)).fetchone()
+    if not row or not _check(old or "", row[0]):
+        raise AccountError("Mật khẩu cũ chưa đúng")
+    with store._lock, closing(store._conn()) as c:
+        c.execute("UPDATE users SET pw=? WHERE username=?", (_hash(new), username))
+        c.commit()
+
+
 def update_profile(username: str, display: str | None = None, phone: str | None = None) -> dict:
     sets, args = [], []
     if display is not None:

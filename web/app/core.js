@@ -1,0 +1,251 @@
+/* AI bao? · lõi giao diện: gọi API, điều hướng, các mẩu giao diện dùng chung.
+   Không dùng framework: mỗi màn là một object {load, view, act, enter, leave}; bấm nút gọi act theo data-act. */
+'use strict';
+
+const A = '/static/app/';
+const App = { me: null, settings: null, screen: null, name: '', params: {}, data: null, st: {}, draft: null, timers: [] };
+const S = {}; // các màn, đăng ký ở các file khác
+
+// ---------- tiện ích ----------
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = (n) => (Number(n) || 0).toLocaleString('vi-VN') + 'đ';
+const plainMoney = (n) => (Number(n) || 0).toLocaleString('vi-VN');
+const dm = (ts) => (ts ? `${ts.slice(8, 10)}/${ts.slice(5, 7)}` : '');
+const pick = (arr, n) => arr.filter(Boolean).slice(0, n);
+const go = (hash) => { if (location.hash === hash) route(); else location.hash = hash; };
+const STK = { lennao: 'st-lennao.png', do: 'st-do.png', '100': 'st-100.png', chaytui: 'st-chaytui.png', gucroi: 'st-gucroi.png', tang2: 'st-tang2.png', dangnghe: 'st-dangnghe.png' };
+const stk = (k) => A + 'img/' + (STK[k] || STK.lennao);
+const STK_NAME = { lennao: 'Lên nào!', do: 'Dô!', '100': '100%!', chaytui: 'Cháy túi!', gucroi: 'Gục rồi...', tang2: 'Tăng 2 đê!', dangnghe: 'Đang nghe' };
+const AV = { N: '#FFC530', M: '#9CC8FF', L: '#FFB3C7', H: '#FFD9A8', T: '#A8E6C9', V: '#FFE7A1', K: '#CDEFE0', P: '#FFD9A8', 'Đ': '#9CC8FF', D: '#9CC8FF' };
+const PALETTE = ['#FFC530', '#9CC8FF', '#FFB3C7', '#FFD9A8', '#A8E6C9', '#FFE7A1', '#CDEFE0'];
+const initial = (name) => (String(name || '?').trim()[0] || '?').toUpperCase();
+const avColor = (name) => { const i = initial(name); if (AV[i]) return AV[i]; let h = 0; for (const c of String(name)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return PALETTE[h % PALETTE.length]; };
+const av = (name, cls = '') => `<span class="av ${cls}" style="background:${avColor(name)}" aria-hidden="true">${esc(initial(name))}</span>`;
+const plural = (n, w) => `${n} ${w}`;
+
+// ---------- biểu tượng (nét vẽ, theo mockup) ----------
+const I = {
+  back: '<path d="M15 5l-7 7 7 7"/>', down: '<path d="M6 9l6 6 6-6"/>', up: '<path d="M6 15l6-6 6 6"/>', right: '<path d="M9 5l7 7-7 7"/>',
+  home: '<path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-5h4v5"/>',
+  group: '<circle cx="9" cy="8" r="3.5"/><path d="M3 19a6 6 0 0 1 12 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M21 19a6 6 0 0 0-3-5.2"/>',
+  chart: '<path d="M5 20V11M12 20V4M19 20v-7"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>', check: '<path d="M5 12.5l4.5 4.5L19 7"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  redo: '<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/>', pen: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>', flash: '<path d="M13 3L5 13h6l-1 8 8-10h-6z"/>',
+  image: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/>',
+  qr: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z"/><path d="M14 14h2v2h-2zM18 14h2v2h-2zM14 18h2v2h-2zM18 18h2v2h-2z"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
+  wallet: '<path d="M4 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4z"/><path d="M4 7V6a2 2 0 0 1 2-2h10v3"/><circle cx="16" cy="13.5" r="1.5"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>',
+  keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
+  ledger: '<path d="M6 3h11a2 2 0 0 1 2 2v16H8a2 2 0 0 1-2-2z"/><path d="M6 17h13"/><path d="M10 9l2 2 4-4"/>',
+  clock: '<path d="M7 3h10M7 21h10M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9s8 4 8 9"/>',
+  more: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>', logout: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h11"/>',
+};
+const ico = (k, size = 22, sw = 2.5) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k] || ''}</svg>`;
+
+// ---------- gọi API ----------
+async function api(path, opts = {}) {
+  const o = { credentials: 'same-origin', headers: {}, ...opts };
+  if (o.json !== undefined) { o.body = JSON.stringify(o.json); o.headers['Content-Type'] = 'application/json'; delete o.json; }
+  if (o.body && !o.method) o.method = 'POST';
+  const r = await fetch(path, o);
+  let j = null;
+  try { j = await r.json(); } catch (e) { /* không phải JSON */ }
+  if (r.status === 401 && !path.startsWith('/api/auth')) { App.me = null; go('#/dang-nhap'); throw new Error('Bạn cần đăng nhập lại'); }
+  if (!r.ok) {
+    const d = j && j.detail;
+    throw new Error(typeof d === 'string' ? d : (Array.isArray(d) ? 'Dữ liệu chưa đúng, kiểm tra lại giúp mình' : 'Có lỗi xảy ra (' + r.status + ')'));
+  }
+  return j;
+}
+const post = (path, json) => api(path, { method: 'POST', json: json || {} });
+const put = (path, json) => api(path, { method: 'PUT', json: json || {} });
+
+// ---------- lớp phủ: thông báo nhỏ, màn chờ, bảng trượt ----------
+let toastTimer = null;
+function toast(msg, err = false) {
+  let t = $('#toast');
+  if (!t) { t = document.createElement('div'); t.id = 'toast'; document.body.appendChild(t); }
+  t.className = 'toast' + (err ? ' err' : '');
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, err ? 4200 : 2600);
+}
+function busy(on, title = 'Đợi mình xíu...', sub = '', sticker = 'dangnghe') {
+  let b = $('#busy');
+  if (!on) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('div'); b.id = 'busy'; b.className = 'loading'; document.body.appendChild(b); }
+  b.innerHTML = `<img src="${stk(sticker)}" alt=""><b>${esc(title)}</b><span class="muted">${esc(sub)}</span>`;
+}
+let sheetAct = {};
+function sheet(html, act = {}) {
+  closeSheet();
+  sheetAct = act;
+  const s = document.createElement('div');
+  s.id = 'sheet'; s.className = 'scrim';
+  s.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">${html}</div>`;
+  s.addEventListener('click', (ev) => { if (ev.target === s) closeSheet(); });
+  document.body.appendChild(s);
+  bindActs(s, () => sheetAct);
+  const f = s.querySelector('input,textarea');
+  if (f) setTimeout(() => f.focus(), 60);
+  return s;
+}
+function closeSheet() { const s = $('#sheet'); if (s) s.remove(); sheetAct = {}; }
+function confirmSheet(title, text, okLabel = 'Đồng ý', danger = false) {
+  return new Promise((resolve) => {
+    sheet(`<h2>${esc(title)}</h2><p style="margin:0">${esc(text)}</p>
+      <div class="row"><button class="btn grow" data-act="no">Thôi</button><button class="btn grow ${danger ? 'red' : 'yellow'}" data-act="ok">${esc(okLabel)}</button></div>`,
+    { ok: () => { closeSheet(); resolve(true); }, no: () => { closeSheet(); resolve(false); } });
+  });
+}
+
+// ---------- mẩu giao diện dùng chung ----------
+function nav(on) {
+  const it = (k, href, icon, label, sw = 2.3) => `<a href="${href}" class="${on === k ? 'on' : ''}">${ico(icon, 22, sw)}${label}</a>`;
+  return `<nav class="nav" aria-label="Điều hướng chính">
+    ${it('home', '#/', 'home', 'Trang chủ')}${it('group', '#/nhom', 'group', 'Nhóm')}<span aria-hidden="true"></span>
+    ${it('recap', '#/tong-ket', 'chart', 'Tổng kết', 2.5)}${it('me', '#/toi', 'user', 'Tôi')}
+    <span class="fab-tip" aria-hidden="true">Chia kèo mới</span>
+    <a href="#/keo/moi/chup" class="fab" aria-label="Chia kèo mới" data-act="newKeo">${ico('camera', 28, 2.3)}</a>
+  </nav>`;
+}
+function topBar(title, back, step = '', extra = '') {
+  return `<header class="top">
+    ${back ? `<a href="${back}" class="iconbtn" aria-label="Quay lại">${ico('back', 20)}</a>` : ''}
+    <h1>${esc(title)}</h1>${step ? `<span class="step">${esc(step)}</span>` : ''}${extra}
+  </header>`;
+}
+const bubble = (html, cls = '') => `<div class="bubble ${cls}"><img src="${A}img/logo.png" alt="Trợ lý AI bao?"><div>${html}</div></div>`;
+const zigzag = () => `<svg class="zigzag" viewBox="0 0 350 14" preserveAspectRatio="none" aria-hidden="true"><path d="M1.5 0V5L11 13L20.5 5L30 13L39.5 5L49 13L58.5 5L68 13L77.5 5L87 13L96.5 5L106 13L115.5 5L125 13L134.5 5L144 13L153.5 5L163 13L172.5 5L182 13L191.5 5L201 13L210.5 5L220 13L229.5 5L239 13L248.5 5L258 13L267.5 5L277 13L286.5 5L296 13L305.5 5L315 13L324.5 5L334 13L343.5 5L348.5 9V0Z" fill="#fff" stroke="#13203F" stroke-width="3" stroke-linejoin="round"/><rect x="3" y="0" width="344" height="3.5" fill="#fff"/></svg>`;
+function stateChip(state) {
+  if (!state) return '';
+  const cls = { received: 'g', claimed_paid: 'y', agreed: 'y', not_opened: 'r', opened: state.days >= 1 ? 'r' : 'y', collecting: 'y', settled: 'g', draft: '', ready: 'b', needs_clarification: 'r' }[state.code] || '';
+  return `<span class="chip ${cls}">${esc(state.label)}</span>`;
+}
+const fracText = (n, d) => {
+  const F = { '1/2': '½', '1/3': '⅓', '2/3': '⅔', '1/4': '¼', '3/4': '¾', '1/5': '⅕', '2/5': '⅖', '3/5': '⅗', '4/5': '⅘', '1/6': '⅙', '5/6': '⅚', '1/8': '⅛' };
+  return F[`${n}/${d}`] || `${n}/${d}`;
+};
+const shortName = (s) => { const t = String(s).replace(/\s*\(.*?\)\s*/g, ' ').trim(); return t.length > 16 ? t.slice(0, 15) + '…' : t; };
+
+// ---------- điều hướng ----------
+const ROUTES = [
+  ['/', 'home'], ['/cho-thu', 'choThu'], ['/dang-no', 'dangNo'], ['/dang-nhap', 'auth'],
+  ['/keo/moi/chup', 'camera'], ['/keo/moi/anh', 'photos'],
+  ['/keo/:id/mon', 'items'], ['/keo/:id/nguoi', 'people'], ['/keo/:id/cach-chia', 'voice'],
+  ['/keo/:id/chot', 'confirm'], ['/keo/:id/theo-doi', 'track'],
+  ['/tong-ket', 'recap'], ['/nhom', 'groups'], ['/nhom/moi', 'newGroup'], ['/nhom/:id', 'group'],
+  ['/toi', 'me'], ['/ket-ban/:u', 'addFriend'],
+];
+function match(path) {
+  for (const [pat, name] of ROUTES) {
+    const a = pat.split('/'), b = path.split('/');
+    if (a.length !== b.length) continue;
+    const params = {};
+    if (a.every((p, i) => (p.startsWith(':') ? (params[p.slice(1)] = decodeURIComponent(b[i]), true) : p === b[i]))) return [name, params];
+  }
+  return ['home', {}];
+}
+let routing = 0;
+async function route() {
+  const ticket = ++routing;
+  const hash = location.hash.slice(1) || '/';
+  const [path, qs] = hash.split('?');
+  const [name, params] = match(path);
+  params.q = new URLSearchParams(qs || '');
+  if (!App.me && name !== 'auth') {
+    try { App.me = await api('/api/me'); } catch (e) { if (ticket === routing) go('#/dang-nhap'); return; }
+  }
+  if (App.screen && App.screen.leave) App.screen.leave();
+  App.timers.forEach(clearInterval); App.timers = [];
+  closeSheet();
+  const scr = S[name];
+  App.screen = scr; App.name = name; App.params = params; App.st = {}; App.data = null;
+  const root = $('#app');
+  if (scr.skeleton !== false) root.innerHTML = `<div class="screen"><div class="empty" style="padding-top:40vh"><span class="spin"></span></div></div>`;
+  try {
+    App.data = scr.load ? await scr.load(params) : null;
+  } catch (e) {
+    if (ticket !== routing) return;
+    root.innerHTML = `<div class="screen">${topBar('Ối, có lỗi', '#/')}<div class="pad stack">${bubble(esc(e.message), 'warn')}<a class="btn yellow" href="#/">Về trang chủ</a></div></div>`;
+    return;
+  }
+  if (ticket !== routing) return;
+  draw();
+  window.scrollTo(0, 0);
+  if (scr.enter) scr.enter(params);
+}
+function draw() {
+  const root = $('#app');
+  const y = window.scrollY;
+  root.innerHTML = App.screen.view(App.data, App.st, App.params);
+  if (App.screen.after) App.screen.after(root);
+  window.scrollTo(0, y);
+}
+function every(ms, fn) { App.timers.push(setInterval(fn, ms)); }
+// kèo mình tạo: mở đúng bước đang dở (nháp → kiểm tra món, AI cần hỏi lại → nói cách chia, chia xong → chốt, đã gửi → theo dõi)
+const ownerStep = (code) => ({ ready: 'chot', needs_clarification: 'cach-chia', collecting: 'theo-doi', settled: 'theo-doi', requested: 'theo-doi' }[code] || 'mon');
+
+// ---------- bấm nút ----------
+function bindActs(root, getActs) {
+  root.addEventListener('click', async (ev) => {
+    const el = ev.target.closest('[data-act]');
+    if (!el || !root.contains(el)) return;
+    const fn = getActs()[el.dataset.act] || GLOBAL[el.dataset.act];
+    if (!fn) return;
+    ev.preventDefault();
+    if (el.dataset.busy) return;
+    el.dataset.busy = '1';
+    try { await fn(el, ev); } catch (e) { busy(false); toast(e.message, true); } finally { delete el.dataset.busy; }
+  });
+  root.addEventListener('input', (ev) => {
+    const el = ev.target.closest('[data-in]');
+    if (!el) return;
+    const fn = getActs()[el.dataset.in];
+    if (fn) fn(el, ev);
+  });
+  root.addEventListener('change', (ev) => {
+    const el = ev.target.closest('[data-change]');
+    if (!el) return;
+    const fn = getActs()[el.dataset.change];
+    if (fn) Promise.resolve(fn(el, ev)).catch((e) => toast(e.message, true));
+  });
+}
+const GLOBAL = {
+  newKeo: () => { App.draft = null; go('#/keo/moi/chup'); },
+  back: () => history.back(),
+  close: () => closeSheet(),
+};
+
+async function loadMe(force = false) {
+  if (force || !App.settings) {
+    const p = await api('/api/me/profile');
+    App.profile = p; App.settings = p.settings;
+  }
+  return App.profile;
+}
+async function shareOrCopy(url, text) {
+  if (navigator.share) {
+    try { await navigator.share({ title: 'AI bao?', text, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  await copy(url);
+}
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); toast('Đã chép vào bộ nhớ tạm'); }
+  catch (e) { sheet(`<h2>Chép link</h2><input class="input" value="${esc(text)}" readonly onfocus="this.select()"><button class="btn" data-act="close">Xong</button>`); }
+}
+
+// trang đứng riêng (vd: trang trả tiền /pay/...) đặt window.AIBAO_PAGE để dùng chung tiện ích mà không bật điều hướng của app
+window.addEventListener('hashchange', () => { if (!window.AIBAO_PAGE) route(); });
+window.addEventListener('DOMContentLoaded', () => {
+  if (window.AIBAO_PAGE) { window.AIBAO_PAGE(); return; }
+  bindActs($('#app'), () => (App.screen && App.screen.act) || {});
+  route();
+});

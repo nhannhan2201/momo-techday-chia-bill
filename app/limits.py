@@ -8,7 +8,8 @@ _lock = threading.Lock()
 _fails: dict[str, list[float]] = {}
 _bills: dict[str, list[float]] = {}
 
-LOGIN_MAX_FAILS = 5
+LOGIN_MAX_FAILS = 5  # mỗi tài khoản trên mỗi máy (IP): gõ sai 5 lần thì đợi
+LOGIN_MAX_FAILS_ALL = 30  # mỗi tài khoản trên mọi máy cộng lại: chặn dò mật khẩu từ nhiều nơi
 LOGIN_WINDOW_S = 10 * 60
 
 
@@ -21,24 +22,25 @@ def _k(key: str) -> str:
     return f"{os.getenv('BILLS_DB', '')}|{key}"
 
 
-def login_blocked(key: str) -> bool:
-    key = _k(key)
+def login_blocked(username: str, ip: str = "") -> bool:
+    """Một người gõ sai nhiều lần chỉ khóa máy của người đó, không khóa tài khoản dùng chung (vd tài khoản giám khảo)."""
     now = time.time()
     with _lock:
-        rows = _fails[key] = _recent(_fails.get(key, []), LOGIN_WINDOW_S, now)
-        return len(rows) >= LOGIN_MAX_FAILS
+        mine = _fails[_k(f"{username}|{ip}")] = _recent(_fails.get(_k(f"{username}|{ip}"), []), LOGIN_WINDOW_S, now)
+        everyone = _fails[_k(username)] = _recent(_fails.get(_k(username), []), LOGIN_WINDOW_S, now)
+        return len(mine) >= LOGIN_MAX_FAILS or len(everyone) >= LOGIN_MAX_FAILS_ALL
 
 
-def login_failed(key: str) -> None:
-    key = _k(key)
+def login_failed(username: str, ip: str = "") -> None:
+    now = time.time()
     with _lock:
-        _fails.setdefault(key, []).append(time.time())
+        _fails.setdefault(_k(f"{username}|{ip}"), []).append(now)
+        _fails.setdefault(_k(username), []).append(now)
 
 
-def login_ok(key: str) -> None:
-    key = _k(key)
+def login_ok(username: str, ip: str = "") -> None:
     with _lock:
-        _fails.pop(key, None)
+        _fails.pop(_k(f"{username}|{ip}"), None)
 
 
 def bill_allowed(username: str) -> bool:

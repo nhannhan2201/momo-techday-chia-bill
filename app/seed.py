@@ -256,6 +256,38 @@ def seed_story() -> None:
 
     for b in saved:
         store.save(b)
+    _seed_notes(saved)
+
+
+def _seed_notes(saved: list[dict]) -> None:
+    """Hộp thông báo của Nam có sẵn vài tin (đúng giờ của các kèo mẫu) để chấm đỏ trên trang chủ có nội dung."""
+    import json
+
+    by_id = {b["id"]: b for b in saved}
+    money = lambda n: f"{n:,}".replace(",", ".") + "đ"  # noqa: E731
+    lau, ts, bt = by_id[STORY_MARKER], by_id["demo-trasua-2811"], by_id["demo-banhtrang-2611"]
+    req = lambda b, m: next(r for r in b["requests"] if r["member"] == m)  # noqa: E731
+    notes = [  # (giờ, loại, tiêu đề, nội dung, dữ liệu, đã đọc)
+        ("2026-11-26 16:20:00", "request", f"Minh rủ bạn trả {money(req(bt, 'Nam')['amount'])}", "Kèo Bánh tráng trộn · Hội Lẩu Bách Khoa",
+         {"bill_id": bt["id"], "token": req(bt, "Nam")["token"]}, 1),
+        ("2026-11-28 19:30:00", "request", f"Lan rủ bạn trả {money(req(ts, 'Nam')['amount'])}", "Kèo Trà sữa thứ 6 · Hội trà sữa thứ 6",
+         {"bill_id": ts["id"], "token": req(ts, "Nam")["token"]}, 1),
+        ("2026-11-29 19:30:00", "reminder", f"Lan nhắc bạn trả {money(req(ts, 'Nam')['amount'])}", req(ts, "Nam")["reminders"][0]["text"],
+         {"bill_id": ts["id"], "token": req(ts, "Nam")["token"]}, 0),
+        ("2026-11-29 20:05:00", "received", f"Minh đã trả {money(req(lau, 'Minh')['amount'])}", "Kèo Lẩu Thái · tiền về khớp mã",
+         {"bill_id": lau["id"], "member": "Minh"}, 1),
+        ("2026-11-29 20:31:00", "agreed", f"Lan đã đồng ý phần {money(req(lau, 'Lan')['amount'])}", "Kèo Lẩu Thái",
+         {"bill_id": lau["id"], "member": "Lan"}, 0),
+        ("2026-11-29 22:00:00", "received", f"Thảo đã trả {money(req(lau, 'Thảo')['amount'])}", "Kèo Lẩu Thái · tiền về khớp mã",
+         {"bill_id": lau["id"], "member": "Thảo"}, 0),
+    ]
+    with store._lock, closing(store._conn()) as c:
+        for created, kind, title, body, data, read in notes:
+            c.execute(
+                "INSERT INTO notifications (id, username, kind, title, body, data, created, read) VALUES (?,?,?,?,?,?,?,?)",
+                (store.new_id(), "nam", kind, title, body, json.dumps(data, ensure_ascii=False), created, read),
+            )
+        c.commit()
 
 
 if __name__ == "__main__":

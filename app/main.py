@@ -40,7 +40,7 @@ app.include_router(notifications.router)
 app.include_router(profiles.router)
 
 WEB = Path(__file__).resolve().parent.parent / "web"
-UPLOADS = Path("uploads")
+UPLOADS = Path(os.getenv("UPLOAD_DIR", "uploads"))  # deploy có ổ đĩa lưu bền thì trỏ vào đó, vd /data/uploads
 MAX_BYTES = 10 * 1024 * 1024
 MAX_IMAGES = 10
 IMG_EXT = {".jpg", ".jpeg", ".png", ".webp"}
@@ -54,7 +54,7 @@ def _save_upload(bill_id: str, up: UploadFile, allowed: set[str], kind: str, n: 
     data = up.file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise HTTPException(413, f"{kind}: file quá lớn (tối đa 10MB)")
-    UPLOADS.mkdir(exist_ok=True)
+    UPLOADS.mkdir(parents=True, exist_ok=True)
     path = UPLOADS / f"{bill_id}_{kind}{'' if n is None else n}{ext}"
     path.write_bytes(data)
     return str(path)
@@ -71,8 +71,13 @@ def _get_bill(bill_id: str, user: dict) -> dict:
 
 
 def _view(bill: dict) -> dict:
-    """Bill kèm tổng cần thu và tổng đã nhận (tính lại mỗi lần, không lưu)."""
-    return {**bill, "summary": reconcile.summary(bill)}
+    """Bill kèm tổng cần thu và tổng đã nhận (tính lại mỗi lần, không lưu), và tài khoản nhận dạng để hiển thị."""
+    p = bill.get("payee")
+    shown = {
+        "bank_name": banks.bank_name(p["bank_id"]), "account_masked": payees.mask(p["account_no"]),
+        "account_name": p.get("account_name", ""), "label": p.get("label", ""),
+    } if p else None
+    return {**bill, "summary": reconcile.summary(bill), "payee_view": shown}
 
 
 def _labels(people: list[dict]) -> dict[str, str]:
@@ -264,7 +269,7 @@ def create_bill(
         "requests": [],
     }
     store.save(bill)
-    return bill
+    return _view(bill)
 
 
 class SplitBody(BaseModel):
@@ -305,7 +310,7 @@ def _split_and_save(bill: dict) -> dict:
     bill["questions"] = out["questions"]
     bill["status"] = "needs_clarification" if out["questions"] else "ready"
     store.save(bill)
-    return bill
+    return _view(bill)
 
 
 def _child_payload(payee: dict, amount: int, code: str) -> str:
@@ -471,6 +476,7 @@ def pay_info(token: str):
         "created": bill["created"],
         "group": bill["group"]["name"],
         "member": req["member"],
+        "people_count": len(bill.get("members", [])),
         "amount": req["amount"],
         "status": req["status"],
         "state": home.request_state(req),
@@ -763,6 +769,12 @@ app.mount("/static", StaticFiles(directory=WEB), name="static")
 
 @app.get("/")
 def index():
+    """Giao diện web mới (hoạt hình, chạy trên điện thoại). Bản form cũ vẫn ở /cu."""
+    return FileResponse(WEB / "app" / "index.html")
+
+
+@app.get("/cu")
+def classic_index():
     return FileResponse(WEB / "index.html")
 
 
@@ -773,4 +785,10 @@ def account_page():
 
 @app.get("/pay/{token}")
 def pay_page(token: str):
+    """Trang người được chia: mở bằng link, không cần đăng nhập. Bản cũ vẫn ở /pay-cu/{token}."""
+    return FileResponse(WEB / "app" / "pay.html")
+
+
+@app.get("/pay-cu/{token}")
+def classic_pay_page(token: str):
     return FileResponse(WEB / "pay.html")

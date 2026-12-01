@@ -6,7 +6,11 @@ import time
 from collections import Counter
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+import io
+
+import qrcode
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import Response
 from pydantic import BaseModel
 
 from src.calc import norm
@@ -118,6 +122,15 @@ def my_profile(user: dict = Depends(current_user)):
     return _profile_view(user["username"])
 
 
+@router.get("/me/qr.png")
+def my_qr(request: Request, user: dict = Depends(current_user)):
+    """Mã QR kết bạn: bạn bè quét bằng camera điện thoại để mở link kết bạn."""
+    link = f"{str(request.base_url).rstrip('/')}/#/ket-ban/{user['username']}"
+    buf = io.BytesIO()
+    qrcode.make(link, box_size=8, border=2).save(buf, format="PNG")
+    return Response(buf.getvalue(), media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
 @router.put("/me/profile")
 def update_my_profile(body: ProfileBody, user: dict = Depends(current_user)):
     try:
@@ -138,6 +151,9 @@ def update_my_settings(body: SettingsBody, user: dict = Depends(current_user)):
 
 # ---------- tổng kết tháng ----------
 
+RECAP_MIN_BILLS = 3
+
+
 def group_title(total: int) -> str:
     if total >= 4_000_000:
         return "Đại gia Lý Thường Kiệt"
@@ -151,9 +167,10 @@ def group_title(total: int) -> str:
 def recap_for(me: str, month: str | None = None, group_id: str | None = None) -> dict:
     bills = [b for b in _requested() if me in (b.get("people") or {}).values()]
     months = sorted({b["created"][:7] for b in bills}, reverse=True)
-    if month is None:
-        cur = time.strftime("%Y-%m")
-        month = cur if (cur in months or not months) else months[0]
+    if month is None:  # tháng gần nhất có đủ chuyện để kể (từ RECAP_MIN_BILLS kèo), không có thì tháng gần nhất có kèo
+        per_month = Counter(b["created"][:7] for b in bills)
+        full = [m for m in months if per_month[m] >= RECAP_MIN_BILLS]
+        month = full[0] if full else (months[0] if months else time.strftime("%Y-%m"))
     in_month = [b for b in bills if b["created"].startswith(month)]
     counts = Counter((b.get("group") or {}).get("id", "") for b in in_month)
     named = {(b.get("group") or {}).get("id", ""): (b.get("group") or {}).get("name", "") for b in in_month}
@@ -210,7 +227,7 @@ def recap_for(me: str, month: str | None = None, group_id: str | None = None) ->
 
 @router.get("/recap")
 def recap(month: str | None = None, group_id: str | None = None, user: dict = Depends(current_user)):
-    """Tổng kết tháng (story 9:16). Mặc định: tháng này (chưa có kèo thì tháng gần nhất), nhóm đi nhiều nhất."""
+    """Tổng kết tháng (story 9:16). Mặc định: tháng gần nhất có từ 3 kèo (chưa có thì tháng gần nhất có kèo), nhóm đi nhiều nhất."""
     if month is not None and not (len(month) == 7 and month[4] == "-" and month.replace("-", "").isdigit()):
         raise HTTPException(400, "month có dạng YYYY-MM")
     return recap_for(user["username"], month, group_id)
