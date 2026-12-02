@@ -6,6 +6,14 @@ function ensureDraft() {
   return App.draft;
 }
 const photoCount = (d) => d.bills.reduce((s, b) => s + b.photos.length, 0);
+// kèo nhập tay chưa có món nào: thoát khỏi luồng thì xóa luôn, khỏi thành "Nháp" trống ở trang chủ
+async function dropIfEmpty(id) {
+  try {
+    const b = await api(`/api/bills/${id}`);
+    const empty = !(b.bills || []).some((x) => ((x.receipt || {}).items || []).length);
+    if (empty && b.status !== 'requested') await api(`/api/bills/${id}`, { method: 'DELETE' });
+  } catch (e) { /* kèo đã bị xóa hoặc mất mạng: bỏ qua */ }
+}
 
 // ---------- 2a. khung chụp bill ----------
 let camStream = null;
@@ -69,6 +77,7 @@ S.camera = {
     exit: async () => {
       const d = App.draft;
       if (d && photoCount(d) && !(await confirmSheet('Bỏ kèo đang chụp?', 'Các ảnh vừa chụp sẽ bị xóa.', 'Bỏ kèo', true))) return;
+      if (d && d.manual && d.billId) await dropIfEmpty(d.billId);
       App.draft = null; go('#/');
     },
     flash: async (el) => {
@@ -94,10 +103,13 @@ S.camera = {
     },
     pickFiles: async (el) => { const files = [...el.files]; el.value = ''; if (files.length) addPhotos(await Promise.all(files.map(shrink))); },
     manual: async () => {
+      const d = ensureDraft();
+      if (d.billId && d.manual) return go(`#/keo/${d.billId}/mon`); // quay lại kèo nhập tay đang làm, không tạo thêm kèo trống
       busy(true, 'Đang tạo kèo nhập tay', '', 'lennao');
       try {
         const b = await api('/api/bills', { method: 'POST', body: new FormData() });
-        App.draft = { ...(App.draft || {}), billId: b.id };
+        if (d.billId) api(`/api/bills/${d.billId}`, { method: 'DELETE' }).catch(() => {}); // bỏ bản AI đã đọc từ ảnh
+        d.billId = b.id; d.manual = true;
         go(`#/keo/${b.id}/mon`);
       } finally { busy(false); }
     },
@@ -180,7 +192,7 @@ S.photos = {
     },
     confirm: async () => {
       const d = App.draft;
-      if (d.billId && !d.dirty) return go(`#/keo/${d.billId}/mon`); // ảnh không đổi: dùng lại kết quả AI đã đọc
+      if (d.billId && !d.dirty && !d.manual) return go(`#/keo/${d.billId}/mon`); // ảnh không đổi: dùng lại kết quả AI đã đọc
       const fd = new FormData(), order = [];
       d.bills.forEach((b, bi) => b.photos.forEach((p, pi) => { fd.append('image', p.blob, `bill${bi}_${pi}.jpg`); order.push(bi); }));
       fd.append('bill_of', order.join(','));
@@ -188,7 +200,7 @@ S.photos = {
       try {
         const b = await api('/api/bills', { method: 'POST', body: fd });
         if (d.billId) api(`/api/bills/${d.billId}`, { method: 'DELETE' }).catch(() => {}); // bỏ bản đọc cũ
-        d.billId = b.id; d.dirty = false;
+        d.billId = b.id; d.dirty = false; d.manual = false;
         go(`#/keo/${b.id}/mon`);
       } finally { busy(false); }
     },
@@ -228,7 +240,8 @@ S.items = {
     const grand = st.bills.reduce((s, b) => s + sumItems(b.receipt) + extrasOf(b.receipt), 0);
     const tints = ['#FFC530', '#9CC8FF', '#FFB3C7', '#A8E6C9', '#FFD9A8'];
     const manual = !(bill.bills || []).some((b) => (b.images || []).length);
-    const back = App.draft && App.draft.billId === bill.id && !manual ? '#/keo/moi/anh' : '#/';
+    const mine = App.draft && App.draft.billId === bill.id; // vừa đi từ màn chụp bill sang
+    const back = !mine ? '#/' : manual ? '#/keo/moi/chup' : '#/keo/moi/anh'; // nhập tay thì về khung chụp, có ảnh thì về màn kiểm tra ảnh
     const editor = (bi, ii, it) => `<div class="editbox">
       <div class="row" style="gap:6px">
         <input class="input grow" id="e_name" value="${esc(it.name)}" placeholder="Tên món" aria-label="Tên món">
@@ -240,7 +253,7 @@ S.items = {
         <button class="btn xs blue" data-act="save">Lưu</button>
       </div></div>`;
     return `<div class="screen with-bar">
-      ${topBar('Kiểm tra món', back, 'Bước 1/3')}
+      ${topBar('Kiểm tra món', '', 'Bước 1/3')}
       <div class="pad stack" style="gap:12px">
         ${bubble(manual ? 'Kèo nhập tay: thêm từng món và thành tiền giúp mình nha!' : `Mình đọc được <b>${all.length} món</b> từ <b>${st.bills.length} bill</b>. Chỗ nào sai thì bấm nút bút chì để sửa giúp mình nha!`)}
         ${st.bills.map((b, bi) => {
@@ -351,7 +364,7 @@ S.people = {
     const q = st.q.toLowerCase();
     const shown = pool.filter((f) => !q || f.display.toLowerCase().includes(q) || f.username.includes(q) || (f.phone || '').replace(/\D/g, '').includes(q.replace(/\D/g, '') || '§'));
     return `<div class="screen with-bar">
-      ${topBar('Ai đi kèo này?', `#/keo/${d.bill.id}/mon`, 'Bước 2/3')}
+      ${topBar('Ai đi kèo này?', '', 'Bước 2/3')}
       <div class="pad stack" style="gap:12px">
         ${bubble('Kèo này có ai? Chọn <b>cả nhóm</b> cho nhanh, hoặc tích <b>từng bạn</b> bên dưới nha!')}
         ${d.groups.length ? `<div class="sec-title"><h2>Chọn nhóm</h2></div>
@@ -426,6 +439,50 @@ S.people = {
 
 // ---------- 3. nói cách chia ----------
 let rec = null;
+// Micro: xin một lần cho cả màn nói rồi dùng lại cho mọi lần giữ nút. Máy hỏi quyền mỗi lần mở micro
+// (Xiaomi "Luôn hỏi", Chrome "Chỉ lần này", app trên màn hình chính của iPhone) thì giữ để nói vẫn chạy:
+// hộp hỏi quyền hiện ra bắt buộc phải thả tay, nên nếu mỗi lần giữ lại xin micro mới thì không bao giờ ghi được.
+let micStream = null, micPending = null, micIdle = null;
+const micLive = () => !!micStream && micStream.getAudioTracks().some((t) => t.readyState === 'live');
+function micRelease() {
+  clearTimeout(micIdle);
+  if (micStream) micStream.getTracks().forEach((t) => t.stop());
+  micStream = null;
+}
+// không ghi gì trong 45 giây thì trả micro (đèn báo micro của máy tắt), cần thì giữ nút để mở lại
+function micKeep() { clearTimeout(micIdle); micIdle = setTimeout(() => { if (!App.st.recording) micRelease(); }, 45000); }
+function micGet() {
+  if (micLive()) return Promise.resolve(micStream);
+  if (!micPending) {
+    micPending = navigator.mediaDevices.getUserMedia({ audio: true })
+      .then((s) => { micStream = s; return s; })
+      .finally(() => { micPending = null; });
+  }
+  return micPending;
+}
+// rời app (chuyển app khác, tắt màn hình) thì trả micro ngay
+document.addEventListener('visibilitychange', () => { if (document.hidden && !App.st.recording) micRelease(); });
+function micError(e) {
+  const n = (e && e.name) || '';
+  if (n === 'NotAllowedError' || n === 'SecurityError') return micHelp();
+  if (n === 'NotReadableError' || n === 'AbortError' || n === 'TrackStartError') return toast('Micro đang bị app khác dùng (cuộc gọi, ghi âm...). Tắt app đó rồi giữ lại nha', true);
+  if (n === 'NotFoundError' || n === 'OverconstrainedError') return toast('Máy chưa có micro dùng được. Bấm "Gõ chữ" để nhập cách chia nha', true);
+  return toast(`Chưa mở được micro${n ? ` (${n})` : ''}. Thử lại hoặc bấm "Gõ chữ" nha`, true);
+}
+function micHelp() {
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  const steps = ios
+    ? `<li>Mở <b>Cài đặt</b> của iPhone → <b>Safari</b> → <b>Micrô</b> → chọn <b>Cho phép</b>.</li>
+       <li>Quay lại app, giữ nút đỏ và bấm <b>Cho phép</b> khi được hỏi.</li>`
+    : `<li>Trong Chrome: <b>⋮</b> → <b>Cài đặt</b> → <b>Cài đặt trang web</b> → <b>Micrô</b> → chọn <b>${esc(location.host)}</b> → <b>Cho phép</b>.</li>
+       <li>Nếu điện thoại hỏi mỗi lần: <b>Cài đặt</b> điện thoại → <b>Ứng dụng</b> → <b>Chrome</b> → <b>Quyền</b> → <b>Micrô</b> → <b>Chỉ cho phép khi đang dùng ứng dụng</b>.</li>`;
+  sheet(`<h2>Micro đang bị chặn</h2>
+    <p class="small muted" style="margin:0">AI bao? cần micro để nghe bạn nói cách chia. Mở lại quyền như sau:</p>
+    <ol class="small" style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px">${steps}</ol>
+    <button class="btn yellow" data-act="typeNow">Gõ cách chia thay vì nói</button>`, {
+    typeNow: () => { closeSheet(); S.voice.act.type(); },
+  });
+}
 function markNames(text, names) {
   let h = esc(text);
   [...names].sort((a, b) => b.length - a.length).forEach((n) => {
@@ -448,7 +505,11 @@ S.voice = {
       App.st.splitting = false; draw();
     }
   },
-  leave: () => { if (rec) { try { rec.stop(); } catch (e) { /* bỏ qua */ } rec = null; } },
+  leave: () => {
+    if (rec) { rec.onstop = null; try { rec.stop(); } catch (e) { /* bỏ qua */ } rec = null; } // rời màn giữa chừng: bỏ đoạn đang ghi
+    clearInterval(App.st.tick); App.st.recording = false;
+    micRelease();
+  },
   view: (b, st) => {
     const said = b.utterance && b.utterance.trim().toLowerCase() !== 'chia đều';
     const res = b.result, n = b.members.length;
@@ -521,28 +582,35 @@ S.voice = {
 async function startRec() {
   if (!navigator.mediaDevices || !window.MediaRecorder) return toast('Trình duyệt chưa ghi âm được, bấm "Gõ chữ" nhé', true);
   let stream;
-  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { App.st.held = false; return toast('Bạn cho phép dùng micro giúp mình nha', true); }
+  const asking = setTimeout(async () => { // máy đang hiện hộp hỏi quyền: nhắc bấm Cho phép
+    if (micLive()) return;
+    try { if ((await navigator.permissions.query({ name: 'microphone' })).state !== 'prompt') return; } catch (e) { /* không hỏi được trạng thái: cứ nhắc */ }
+    if (!micLive()) toast('Bấm "Cho phép" để AI bao? dùng micro nha');
+  }, 500);
+  try { stream = await micGet(); } catch (e) { App.st.held = false; return micError(e); } finally { clearTimeout(asking); }
+  if (App.st.recording) return; // bấm hai lần liền trong lúc chờ quyền
+  if (!App.st.held || !$('#mic')) { // thả tay trong lúc máy hỏi quyền: micro vẫn mở sẵn, lần giữ sau ghi được ngay
+    toast('Micro sẵn sàng rồi. Giữ nút đỏ trong lúc nói nha');
+    micKeep();
+    return;
+  }
+  clearTimeout(micIdle);
   const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find((t) => MediaRecorder.isTypeSupported(t)) || '';
   const chunks = [];
-  rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
-  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-  rec.onstop = async () => {
-    stream.getTracks().forEach((t) => t.stop());
-    const blob = new Blob(chunks, { type: rec.mimeType || type || 'audio/webm' });
+  const r = rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+  r.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  r.onstop = async () => { // không tắt micro ở đây: lần giữ sau dùng lại, rời màn nói mới trả
+    const blob = new Blob(chunks, { type: r.mimeType || type || 'audio/webm' });
     const ext = (blob.type.includes('mp4') ? 'mp4' : blob.type.includes('ogg') ? 'ogg' : 'webm');
-    rec = null;
+    if (rec === r) rec = null;
+    micKeep();
     if (blob.size < 2000) { toast('Giữ lâu hơn một chút rồi nói nha', true); return; }
     const fd = new FormData(); fd.append('audio', blob, `rec.${ext}`);
     busy(true, 'Mình đang nghe', '', 'dangnghe', ['Chép lại lời bạn nói', 'Hiểu ai ăn món nào', 'Tính tiền từng người']);
     try { App.data = await api(`/api/bills/${App.data.id}/voice`, { method: 'POST', body: fd }); App.st.fresh = true; draw(); }
     catch (e) { toast(e.message, true); } finally { busy(false); }
   };
-  if (!App.st.held) { // thả tay trước khi micro kịp mở (thường là lần đầu trình duyệt hỏi quyền)
-    stream.getTracks().forEach((t) => t.stop()); rec = null;
-    toast('Micro sẵn sàng rồi. Giữ nút đỏ trong lúc nói nha');
-    return;
-  }
-  rec.start();
+  r.start();
   haptic(12);
   App.st.recording = true; App.st.sec = 0; recUI(true);
   liveWave(stream);
