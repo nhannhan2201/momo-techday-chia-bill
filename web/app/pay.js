@@ -76,15 +76,18 @@ function payView() {
       </div>
       ${bubble('Giữ đúng <b>nội dung chuyển khoản</b> để AI bao? tự nhận ra bạn đã trả, khỏi cần chụp màn hình gửi lại.')}`}
       ${d.demo && !done ? `<button class="btn sm full" style="border-style:dashed;box-shadow:none" data-act="simulate">Giả lập tiền về (chế độ demo cho giám khảo)</button>` : ''}
-      <a class="card yellow row" href="/" style="color:inherit;text-decoration:none;box-shadow:none;border-width:2.5px;margin-top:6px">
+      ${PAY.me ? `<a class="btn full" href="/#/">${ico('home', 20, 2.5)}Về trang chủ AI bao?</a>` : ''}
+      <a class="card yellow row" ${PAY.me ? 'hidden' : ''} href="/" style="color:inherit;text-decoration:none;box-shadow:none;border-width:2.5px;margin-top:6px">
         <img src="${A}img/logo.png" alt="" style="width:46px;height:46px;border-radius:14px;border:2.5px solid var(--ink)">
         <span class="grow col"><b class="d" style="font-size:18px">Lần sau tới lượt bạn bao?</b><span class="small" style="font-weight:600;color:var(--on-y)">Chụp bill, nói một câu, AI chia tiền giùm. Mở AI bao?</span></span>${ico('right', 20, 3)}</a>
     </div>
   </div>`;
 }
-const payBrand = () => `<div class="row" style="justify-content:space-between">
-  <span class="brand"><img src="${A}img/logo.png" alt="" style="width:36px;height:36px;border-radius:11px"><span style="font-size:22px"><b>AI</b> bao?</span></span>
-  <span class="chip big">Không cần cài app</span></div>`;
+// người đã đăng nhập (mở từ trong app) có nút quay lại; khách mở link thì thấy "Không cần cài app"
+const payBrand = () => `<div class="row" style="justify-content:space-between;gap:10px">
+  ${PAY.me ? `<button class="iconbtn" data-act="back" aria-label="Quay lại app">${ico('back', 20)}</button>` : ''}
+  <a class="brand grow" href="/" style="text-decoration:none;color:inherit" aria-label="Về trang chủ AI bao?"><img src="${A}img/logo.png" alt="" style="width:36px;height:36px;border-radius:11px"><span style="font-size:22px"><b>AI</b> bao?</span></a>
+  ${PAY.me ? `<a class="chip big" href="/#/" style="text-decoration:none;color:var(--ink)">${ico('home', 14, 2.5)} Trang chủ</a>` : '<span class="chip big">Không cần cài app</span>'}</div>`;
 const payRow = (k, v, copyVal) => `<div class="row" style="padding:9px 0;border-top:2px dashed var(--line2)">
   <span class="small muted" style="width:96px;font-weight:700">${k}</span><span class="grow" style="font-size:14px;font-weight:700;word-break:break-all">${v}</span>
   ${copyVal ? `<button class="btn xs" data-act="copy" data-v="${esc(copyVal)}" aria-label="Chép ${k}">${ico('copy', 14, 2.5)} Chép</button>` : ''}</div>`;
@@ -121,12 +124,17 @@ PAY.act = {
     try { await payApi('/simulate', 'POST'); await payLoad(); } finally { busy(false); }
   },
   copy: (el) => copy(el.dataset.v),
+  // quay lại màn trước trong app (vd danh sách Đang nợ); mở thẳng link thì về trang chủ
+  back: () => {
+    const fromApp = document.referrer && new URL(document.referrer).origin === location.origin && !document.referrer.includes('/pay/');
+    if (fromApp && history.length > 1) history.back(); else location.href = '/#/';
+  },
 };
 
-async function payLoad() {
+async function payFetch() {
   try { PAY.d = await payApi(); PAY.err = null; } catch (e) { PAY.err = e.message === 'Link không hợp lệ' ? 'Link này không đúng hoặc đã bị xóa. Hỏi lại người tạo kèo nha.' : e.message; }
-  payDraw();
 }
+async function payLoad() { await payFetch(); payDraw(); }
 function payDraw() {
   $('#app').innerHTML = payView();
   if (PAY.d) document.title = `Phần của ${PAY.d.member} · Kèo ${PAY.d.title.replace(/^Kèo\s+/i, '')} · AI bao?`;
@@ -135,7 +143,11 @@ function payDraw() {
 window.AIBAO_PAGE = async () => {
   bindActs($('#app'), () => PAY.act);
   payDraw();
-  await payLoad();
+  // đã đăng nhập chưa: gọi fetch thẳng (không qua api()) để khách mở link không bị chuyển sang màn đăng nhập
+  const me = fetch('/api/me', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  await payFetch();
+  PAY.me = await me;
+  payDraw();
   // tự cập nhật khi tiền về (webhook ngân hàng đối soát xong)
   setInterval(async () => {
     if (document.hidden || !PAY.d || PAY.d.state.code === 'received' || $('#sheet')) return;
