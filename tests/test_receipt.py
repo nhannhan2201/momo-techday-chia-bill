@@ -1,4 +1,4 @@
-"""Hóa đơn có món cân ký (số lượng lẻ), giảm thuế, bớt tiền lẻ."""
+"""Hóa đơn có món cân ký (số lượng lẻ), giảm thuế, giá đã gồm VAT; tổng là đúng số phải thanh toán in trên bill."""
 from src.calc import compute_split
 from src.pipeline import merge_receipts
 from src.schemas import Item, Receipt, SplitPlan
@@ -18,27 +18,28 @@ def test_tong_0_coi_nhu_khong_co():
 
 
 def _haisan() -> Receipt:
-    # rút gọn từ bill hải sản thật: khuyến mại 50%, giảm thuế, bớt tiền lẻ, khách chuyển đúng 8.000.000
+    # rút gọn từ bill hải sản thật: khuyến mại 50%, giảm thuế; tổng phải thanh toán in trên bill 8.031.570
+    # (bớt tiền lẻ 31.570 lúc chuyển khoản không tính: chia đúng số phải thanh toán)
     items = [Item(name="Óc hương to", qty=0.5, total=345000), Item(name="CUA HOÀNG ĐẾ", qty=2.03, total=5663700),
              Item(name="Tôm hùm Alaska", qty=4.36, total=5188400), Item(name="Tôm chiên xù", qty=3, total=900000),
              Item(name="Bọ biển", qty=1.06, total=1908000), Item(name="Cua thịt", qty=1.86, total=1395000),
              Item(name="Cá Tầm", qty=1, total=350000), Item(name="Chả mực", qty=1, total=250000),
              Item(name="Nước ngọt lon", qty=4, total=52000), Item(name="bia ken", qty=4, total=92000),
              Item(name="Khăn lạnh", qty=8, total=16000)]
-    return Receipt(items=items, discount=8080050 + 48480 + 31570, total=8000000)
+    return Receipt(items=items, discount=8080050 + 48480, total=8031570)
 
 
-def test_tien_chia_dung_so_khach_tra():
+def test_tien_chia_dung_so_phai_thanh_toan():
     r = _haisan()
     members = ["A", "B", "C", "D", "E", "F"]
     res = compute_split(r, SplitPlan(), members, payer="A")
-    assert res.total == 8000000
-    assert sum(res.per_person.values()) == 8000000
+    assert res.total == 8031570
+    assert sum(res.per_person.values()) == 8031570
     assert not res.warnings  # khớp tổng in, không cảnh báo
 
 
 def test_thieu_khoan_giam_thi_canh_bao():
-    r = _haisan().model_copy(update={"discount": 8080050})  # đọc sót giảm thuế và bớt tiền lẻ
+    r = _haisan().model_copy(update={"discount": 8080050})  # đọc sót giảm thuế
     res = compute_split(r, SplitPlan(), ["A", "B"], payer="A")
     assert res.total == 8080050
     assert any("khác tổng trên hóa đơn" in w for w in res.warnings)
