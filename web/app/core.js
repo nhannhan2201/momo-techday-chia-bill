@@ -28,6 +28,7 @@ const plural = (n, w) => `${n} ${w}`;
 // ---------- biểu tượng (nét vẽ, theo mockup) ----------
 const I = {
   back: '<path d="M15 5l-7 7 7 7"/>', down: '<path d="M6 9l6 6 6-6"/>', up: '<path d="M6 15l6-6 6 6"/>', right: '<path d="M9 5l7 7-7 7"/>',
+  adown: '<path d="M12 5v14M6 13l6 6 6-6"/>', aup: '<path d="M12 19V5M6 11l6-6 6 6"/>',
   home: '<path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-5h4v5"/>',
   group: '<circle cx="9" cy="8" r="3.5"/><path d="M3 19a6 6 0 0 1 12 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M21 19a6 6 0 0 0-3-5.2"/>',
   chart: '<path d="M5 20V11M12 20V4M19 20v-7"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
@@ -178,8 +179,7 @@ function match(path) {
 }
 let routing = 0;
 const TABS = new Set(['home', 'groups', 'recap', 'me']);
-const OVERLAYS = new Set(['choThu', 'dangNo']);
-/** Hướng chuyển màn: đi sâu thì trượt từ phải, quay lại thì từ trái, đổi tab thì mờ dần, mở danh sách trên trang chủ thì chỉ bung thẻ. */
+/** Hướng chuyển màn: đi sâu thì trượt từ phải, quay lại thì từ trái, đổi tab thì mờ dần. */
 function navDir(hash, name) {
   const prev = App.name;
   if (!App.booted) { App.hist = [hash]; return 'first'; }
@@ -189,7 +189,6 @@ function navDir(hash, name) {
   if (App.hist.length > 40) App.hist.splice(0, App.hist.length - 40);
   if (TABS.has(name) && TABS.has(prev)) dir = 'tab';
   if (name === 'auth' || prev === 'auth') dir = 'tab';
-  if ((OVERLAYS.has(name) && prev === 'home') || (name === 'home' && OVERLAYS.has(prev))) dir = OVERLAYS.has(name) ? 'ovl' : 'still';
   return dir;
 }
 async function route() {
@@ -229,7 +228,7 @@ async function route() {
   window.scrollTo(0, 0);
   if (scr.enter) scr.enter(params);
 }
-const ENTER_CLS = ['in', 'ovl', 'e-fwd', 'e-back', 'e-tab', 'e-first'];
+const ENTER_CLS = ['in', 'e-fwd', 'e-back', 'e-tab', 'e-first'];
 // ---------- màu thanh trạng thái ----------
 // Android tô thanh trạng thái theo <meta name="theme-color">. Lấy đúng màu của phần đang nằm sát mép trên màn hình
 // (trang chủ vàng, tab Tôi xanh, theo dõi kèo xanh đậm, các màn nền kem...), cuộn trang thì đổi theo.
@@ -270,10 +269,10 @@ function draw() {
     root.classList.remove(...ENTER_CLS);
     if (!reduced() && App.enterDir !== 'still') {
       void root.offsetWidth;
-      root.classList.add(App.enterDir === 'ovl' ? 'ovl' : 'in', 'e-' + App.enterDir);
+      root.classList.add('in', 'e-' + App.enterDir);
       App.enterT = setTimeout(() => root.classList.remove(...ENTER_CLS), 1500);
     }
-    if (App.enterDir !== 'ovl' && App.enterDir !== 'still') enterFx(root);
+    if (App.enterDir !== 'still') enterFx(root);
   } else if (!App.enterPending && Date.now() - App.enterAt > 150) {
     // vẽ lại vì bấm nút, gõ chữ...: không lặp lại hiệu ứng vào màn
     clearTimeout(App.enterT);
