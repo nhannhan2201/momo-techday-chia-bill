@@ -134,8 +134,11 @@ Kết quả AI (`SplitPlan`) có 4 tầng, máy áp dụng theo thứ tự ưu t
 - **Tổng** là đúng số **phải thanh toán** in trên bill ("Tổng thanh toán", "Tổng cộng"...), chép nguyên, không tự chỉnh. **Giảm giá** là các khoản đã trừ để ra số đó: khuyến mại, voucher, giảm thuế theo nghị quyết ("Đã được giảm 48.480 đồng theo NQ204"). Các dòng sau số phải thanh toán như "bớt tiền lẻ", tiền chuyển khoản, tiền thối là chuyện lúc trả tiền, không tính.
 - **Số lượng lẻ** cho món cân ký (0,5 hay 2,03 kg) được giữ nguyên, hiện kiểu "×2,03".
 - **Luật sau AI** (`src/rules.py`, `reconcile_receipt`, không dùng AI): siêu thị như Emart in giá đã gồm VAT và chỉ ghi thêm dòng "Thuế giá trị gia tăng". Nếu AI cộng VAT (hoặc phí) vào mà lệch tổng in, còn bỏ ra thì khớp đúng, máy tự bỏ ra. Mã thuế "VAT08" và mã vạch dính trong tên món cũng được xóa.
+- **Từ điển chữ nước ngoài** (`src/receipt_terms.py`): những chữ hay gặp trên bill quán Trung, Nhật, Hàn, Thái và tiếng Anh (合计, 小計, 부가세, ส่วนลด, Service Charge, 找零, お釣り...), xếp theo loại dòng: tổng, tạm tính, thuế, phí, giảm giá, dòng ghi cách trả tiền (bỏ qua), món tặng, nửa phần. Bảng được chèn vào hướng dẫn đọc bill; gặp chữ mới thì thêm vào đúng nhóm.
+- **Model trả lời rỗng hoặc bằng chữ** (ảnh khó, model nghĩ quá lâu): lần thử lại gửi kèm lời nhắc chỉ trả JSON, log ghi lại nguyên câu trả lời hỏng. Người dùng thấy câu báo dễ hiểu (chụp lại rõ hơn, hoặc Nhập tay) thay vì lỗi kỹ thuật.
+- **Model dự phòng** (`LLM_FALLBACK_MODELS`, mặc định `claude-sonnet-5-5,gpt-6.1-sol`): model chính sập, quá tải hoặc trả lời hỏng thì tự chuyển sang model dự phòng, cho cả đọc bill, hiểu câu chia và viết lời nhắc. Model chính chạy tốt thì không đổi gì. Log ghi `fallback_from` khi phải dùng dự phòng.
 - **Màn kiểm tra món**: tiền món + phí − giảm vẫn lệch tổng in thì hiện cảnh báo với hai nút "Dùng tổng trên bill" (ghi phần chênh vào giảm giá hoặc phí) và "Giữ số mình tính". Máy không tự đoán những kiểu lệch khác vì có thể do AI đọc sót món.
-- **Kiểm tra**: `python run_ocr.py 5` đọc lại mọi ảnh trong `data/bills` (cả `data/bills/private`, chỗ để ảnh bill thật, không đưa lên git) và chấm món, số lượng, phí, tên món, tổng, tiền chia. Với DeepSeek, code cũ: bill hải sản sai 3/3 lần, bill Emart và Lotte Mart (giá đã gồm VAT) cộng dư VAT 6/6 lần, 6 ảnh cũ đúng 18/18. Code mới: đúng 45/45 lần cả 9 ảnh (món, số lượng, phí, tên món sạch, tổng, tiền chia; bill hải sản ra đúng số phải thanh toán 8.031.570); 12 ca chia tiền từ đầu đến cuối đúng 12/12. Ảnh Lotte Mart chỉ chụp nửa sau bill: đúng là không cộng VAT và màn kiểm tra báo lệch tổng để người dùng chụp thêm.
+- **Kiểm tra**: `python run_ocr.py 5` đọc lại mọi ảnh trong `data/bills` (cả `data/bills/private`, chỗ để ảnh bill thật, không đưa lên git) và chấm món, số lượng, phí, tên món, tổng, tiền chia. Với DeepSeek, code cũ: bill hải sản sai 3/3 lần, bill Emart và Lotte Mart (giá đã gồm VAT) cộng dư VAT 6/6 lần, 6 ảnh cũ đúng 18/18. Code mới: đúng 45/45 lần cả 9 ảnh (món, số lượng, phí, tên món sạch, tổng, tiền chia; bill hải sản ra đúng số phải thanh toán 8.031.570); 12 ca chia tiền từ đầu đến cuối đúng 12/12. Ảnh Lotte Mart chỉ chụp nửa sau bill: đúng là không cộng VAT và màn kiểm tra báo lệch tổng để người dùng chụp thêm. Với `claude-sonnet-5-5` (model đang dùng từ 03/12/2026, khi DeepSeek sập): đọc 11 ảnh × 2 lần đúng hết phí, tổng và món ở 10 bill rõ (bill Haidilao chụp màn hình quá mờ: phí, thuế, tổng đúng nhưng giá vài món mờ nên màn kiểm tra báo lệch), 3–10 giây mỗi bill; 12 ca chia tiền 12/12; 16 câu chia khó × 3 lượt 48/48.
 
 ## API (web app và app di động dùng chung)
 
@@ -197,7 +200,7 @@ Cập nhật lần cuối khi hoàn thành bước API. Kế hoạch gốc có 1
 4. **Dùng số liệu kèo Lẩu Thái** (đặc tả mục 6) cho tài khoản demo và video, để ảnh trên slide khớp với app. Số tiền luôn lấy từ backend, đừng tự tính ở app.
 5. **Giữ demo ổn định**: bật `DEMO_MODE=1` để có nút "Mô phỏng đã chuyển" (giám khảo không chuyển tiền thật được) và nói rõ điều này trong tài liệu nộp. Tên người ngắn dễ bị nghe sai nên thu âm demo ở nơi yên tĩnh.
 6. **Điểm rủi ro cần thử sớm**: (a) QR do app tạo có hiện đúng số tiền và nội dung trên app ngân hàng/MoMo thật không, (b) webhook SePay/Casso (viết theo tài liệu, chưa thử thật), (c) FCM nếu muốn thông báo đẩy. Thiếu thời gian thì ưu tiên (a); (b) có thể thay bằng nút "Đã nhận" xác nhận tay đã có sẵn.
-7. **Trước khi nộp**: chạy `python -m pytest -q` (118 test, không cần key), `python run_rules.py` và `python run_batch.py data/cases_text.json` / `data/cases_audio.json` (cần key, tốn rất ít tiền), kiểm tra `logs/tool_calls.jsonl` ghi đủ các lần gọi model.
+7. **Trước khi nộp**: chạy `python -m pytest -q` (127 test, không cần key), `python run_rules.py` và `python run_batch.py data/cases_text.json` / `data/cases_audio.json` (cần key, tốn rất ít tiền), kiểm tra `logs/tool_calls.jsonl` ghi đủ các lần gọi model.
 8. **Cộng tác trên git**: mỗi người một nhánh, không làm trực tiếp trên `main`. Nhánh `Khanh` chứa phần backend; nhánh `nam-web-ui` làm tiếp từ `Khanh` (web app và phần backend còn thiếu). Mở Pull Request để xem và gộp.
 
 ## Giọng nói bằng ElevenLabs (tùy chọn)
@@ -229,7 +232,7 @@ Grok nghe "An" thành "ăn", "Bình" thành "mình", "chia" thành "chi"; Eleven
 ## Kiểm thử
 
 ```bash
-python -m pytest -q                       # 118 test: tính tiền, đọc bill, API, luồng web từng bước, VietQR, đối soát, luật chia (không cần key)
+python -m pytest -q                       # 127 test: tính tiền, đọc bill, API, luồng web từng bước, VietQR, đối soát, luật chia (không cần key)
 python run_rules.py                       # 16 câu chia khó, chỉ gọi model hiểu câu
 python run_ocr.py 5                       # đọc lại mọi ảnh bill mẫu 5 lần, so với data/bills/answers.json
 python run_batch.py data/cases_text.json  # 12 ca: ảnh + câu chữ

@@ -43,21 +43,49 @@ def extract_json(text: str) -> dict:
     return json.loads(text[start : end + 1])
 
 
+_DOWN = ("503", "502", "504", "429", "overloaded", "unavailable", "timeout", "timed out", "connection")
+
+
+def models_for(model: str) -> list[str]:
+    """Model chính trước, rồi các model dự phòng (LLM_FALLBACK_MODELS). Dự phòng chỉ dùng khi model chính lỗi."""
+    return [model] + [m for m in config.FALLBACK_MODELS if m and m != model]
+
+
 def _chat_json(tool: str, model: str, messages: list, log_input, schema_cls, retries: int = 1):
-    """Gọi model, ép về khuôn dữ liệu, thử lại một lần nếu JSON hỏng."""
+    """Gọi model, ép về khuôn dữ liệu. JSON hỏng hoặc trả lời rỗng thì hỏi lại một lần kèm lời nhắc;
+    model sập, quá tải hoặc vẫn hỏng thì chuyển sang model dự phòng. Model chính chạy tốt thì không đổi gì."""
     config.require("BASE_URL")
     started = time.time()
     last_err = None
-    for _ in range(retries + 1):
-        try:
-            resp = _client().chat.completions.create(model=model, messages=messages, temperature=0)
-            raw = resp.choices[0].message.content or ""
-            data = schema_cls.model_validate(extract_json(raw))
-            _log(tool, model, log_input, out=data.model_dump(), started=started)
-            return data
-        except Exception as e:  # noqa: BLE001 - ghi lại mọi lỗi để gỡ rối
-            last_err = e
-    _log(tool, model, log_input, error=str(last_err), started=started)
+    raws: list[str] = []  # câu trả lời gốc của các lần hỏng, ghi vào log để biết model đã nói gì
+    tried: list[str] = []
+    for m in models_for(model):
+        tried.append(m)
+        msgs = list(messages)
+        for _ in range(retries + 1):
+            raw = None
+            try:
+                resp = _client().chat.completions.create(model=m, messages=msgs, temperature=0)
+                raw = resp.choices[0].message.content or ""
+                data = schema_cls.model_validate(extract_json(raw))
+                note = {"fallback_from": tried[:-1]} if len(tried) > 1 else {}
+                _log(tool, m, {**log_input, **note} if isinstance(log_input, dict) else log_input,
+                     out=data.model_dump(), started=started)
+                return data
+            except Exception as e:  # noqa: BLE001 - ghi lại mọi lỗi để gỡ rối
+                last_err = e
+                if raw is None:
+                    if any(k in str(e).lower() for k in _DOWN):
+                        break  # model sập hoặc quá tải: hỏi lại ngay cũng vô ích, sang model dự phòng
+                    continue
+                raws.append(f"[{m}] {raw[:2000]}")
+                # lần sau nhắc lại khuôn thay vì hỏi y hệt: model hay trả lời bằng chữ khi ảnh khó đọc
+                msgs = list(messages) + [
+                    {"role": "assistant", "content": raw[:2000] or "(trống)"},
+                    {"role": "user", "content": prompts.JSON_ONLY_RETRY},
+                ]
+    _log(tool, model, {**log_input, "tried": tried} if isinstance(log_input, dict) else log_input,
+         out={"raw": raws} if raws else None, error=str(last_err), started=started)
     raise RuntimeError(f"{tool} lỗi: {last_err}") from last_err
 
 
@@ -207,13 +235,16 @@ def write_reminder(payer: str, member: str, amount: int, title: str, tone: str, 
         {"role": "system", "content": prompts.REMIND_SYSTEM},
         {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
     ]
-    try:
-        resp = _client().chat.completions.create(model=config.PARSE_MODEL, messages=messages, temperature=0.8)
-        text = (resp.choices[0].message.content or "").strip().strip('"').strip()
-        if not text:
-            raise ValueError("model trả về rỗng")
-        _log("write_reminder", config.PARSE_MODEL, payload, out=text, started=started)
-        return text
-    except Exception as e:  # noqa: BLE001
-        _log("write_reminder", config.PARSE_MODEL, payload, error=str(e), started=started)
-        raise RuntimeError(f"write_reminder lỗi: {e}") from e
+    last_err = None
+    for m in models_for(config.PARSE_MODEL):  # model chính lỗi thì thử model dự phòng
+        try:
+            resp = _client().chat.completions.create(model=m, messages=messages, temperature=0.8)
+            text = (resp.choices[0].message.content or "").strip().strip('"').strip()
+            if not text:
+                raise ValueError("model trả về rỗng")
+            _log("write_reminder", m, payload, out=text, started=started)
+            return text
+        except Exception as e:  # noqa: BLE001
+            last_err = e
+    _log("write_reminder", config.PARSE_MODEL, payload, error=str(last_err), started=started)
+    raise RuntimeError(f"write_reminder lỗi: {last_err}") from last_err

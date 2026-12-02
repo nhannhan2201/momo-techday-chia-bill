@@ -93,6 +93,15 @@ def test_check_plan_asks_when_bill_mentioned_but_not_used():
     assert any("Bill 2" in q for q in out.questions)
 
 
+def test_check_plan_khong_hoi_khi_bill_chia_deu():
+    # "bill 1 chia đều" = cả nhóm chia, AI để trống luật cho bill 1 là đúng, không hỏi lại
+    plan = SplitPlan(assignments=[Assignment(index=0, participants=["Nam"])])
+    out = rules.check_plan(plan, "Nam trả lẩu, bill 2 chia đều", kèo(), M, speaker="Nhân")
+    assert out.questions == []
+    out = rules.check_plan(plan, "Nam trả lẩu, bill 2 chia đều cho Khánh với Nhân", kèo(), M, speaker="Nhân")
+    assert any("Bill 2" in q for q in out.questions)  # chia đều cho vài người mà AI bỏ trống thì vẫn hỏi
+
+
 def test_check_plan_asks_when_ai_returns_equal_split_for_specific_sentence():
     out = rules.check_plan(SplitPlan(), "Nam trả bia, còn lại tôi trả", B1, M, speaker="Nhân")
     assert out.questions

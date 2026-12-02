@@ -19,17 +19,20 @@ _ORDINAL = {
     "5": 5, "nam": 5,
 }
 _BILL_RE = re.compile(rf"\b{_BILL_WORD}\s*(?:thu\s*|so\s*)?(dau tien|\d+|mot|nhat|dau|hai|nhi|ba|bon|tu|nam|cuoi|sau)\b")
+# "bill 1 chia đều", "bill hai thì chia đều": bill đó chia đều cả nhóm, AI để trống luật là đúng
+_BILL_EQUAL_RE = re.compile(_BILL_RE.pattern + r"\s*(?:thi\s*|la\s*|cu\s*)*chia deu\b(?!\s*(?:cho|giua|tru|ngoai))")
 
 # từ cho thấy câu nói có chia riêng (không phải "chia đều cả nhóm")
 _SPECIFIC = re.compile(r"\b(tra|bao|khong|rieng|chi|tru|ngoai|gap|phan|uong|an|cua|mot minh|tu tra|het)\b")
 _EQUAL_ONLY = re.compile(r"^\s*(cu |thi |la )?chia deu( het| ca| tat ca| cho ca nhom| cho moi nguoi| nhe| di| nha)*\s*[.!]?\s*$")
 
 
-def bill_mentions(utterance: str, n_bills: int) -> set[int]:
-    """Các bill (đếm từ 1) được nhắc trong câu. "bill cuối"/"bill sau" = bill cuối cùng."""
+def bill_mentions(utterance: str, n_bills: int, equal_only: bool = False) -> set[int]:
+    """Các bill (đếm từ 1) được nhắc trong câu. "bill cuối"/"bill sau" = bill cuối cùng.
+    `equal_only`: chỉ lấy các bill được nói "chia đều" (cho cả nhóm)."""
     text = norm(utterance)
     out = set()
-    for m in _BILL_RE.finditer(text):
+    for m in (_BILL_EQUAL_RE if equal_only else _BILL_RE).finditer(text):
         word = m.group(1)
         if word in ("cuoi", "sau"):
             out.add(n_bills)
@@ -62,7 +65,8 @@ def check_plan(plan: SplitPlan, utterance: str, receipt: Receipt, members: list[
     if n_bills > 1:
         ruled = {r.bill for r in plan.bills}
         touched = {bill_of[a.index] + 1 for a in plan.assignments if 0 <= a.index < len(bill_of)}
-        for b in sorted(said):
+        equal = bill_mentions(utterance, n_bills, equal_only=True)  # "bill 1 chia đều": để trống là đúng
+        for b in sorted(said - equal):
             if b <= n_bills and b not in ruled and b not in touched and not plan.rest:
                 questions.append(f"Bill {b} chia cho ai vậy? Mình chưa hiểu phần này.")
 

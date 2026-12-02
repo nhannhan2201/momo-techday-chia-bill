@@ -10,6 +10,9 @@ BASE_URL = os.getenv("LLM_BASE_URL", "")  # ví dụ endpoint tương thích Ope
 
 OCR_MODEL = os.getenv("OCR_MODEL", "")      # model đọc ảnh hóa đơn
 PARSE_MODEL = os.getenv("PARSE_MODEL", "")  # model hiểu câu chia
+# model dự phòng khi model chính sập, quá tải hoặc trả lời hỏng (cách nhau bởi dấu phẩy; trống = mặc định, "0" = tắt)
+FALLBACK_MODELS = [m.strip() for m in (os.getenv("LLM_FALLBACK_MODELS", "") or "claude-sonnet-5-5,gpt-6.1-sol").split(",")
+                   if m.strip() and m.strip() != "0"]
 ASR_MODEL = os.getenv("ASR_MODEL", "")      # model giọng nói thành chữ (qua endpoint tương thích OpenAI)
 
 # Giọng nói bằng ElevenLabs Scribe: điền ELEVENLABS_API_KEY là dùng (ASR_PROVIDER trống = tự chọn)
