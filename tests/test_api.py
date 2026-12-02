@@ -19,6 +19,8 @@ def app_(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)  # thư mục uploads nằm trong tmp
     monkeypatch.setattr(llm, "ocr_receipt", lambda path: RECEIPT)
     monkeypatch.setattr(llm, "transcribe", lambda path, members=None: "chia đều")
+    # mặc định model hiểu câu chia trả về "chia đều"; test nào cần cách chia khác thì tự thay
+    monkeypatch.setattr(llm, "parse_split", lambda u, r, m: SplitPlan())
     from app.main import app
 
     return app
@@ -72,7 +74,8 @@ def test_full_flow_with_questions_then_request(world, monkeypatch):
     )
     b = chi.post(f"/api/bills/{bill['id']}/split", json={"utterance": "bia An với Bình"}).json()
     assert b["status"] == "ready"
-    assert b["result"]["per_person"] == {"An": 233334, "Bình": 233333, "Chi": 133333}
+    # Chi là người trả quán: An, Bình được làm tròn 100đ, Chi gánh phần lẻ
+    assert b["result"]["per_person"] == {"An": 233300, "Bình": 233300, "Chi": 133400}
     assert b["result"]["total"] == 600000
 
     b = chi.post(f"/api/bills/{bill['id']}/request").json()
@@ -89,7 +92,7 @@ def test_full_flow_with_questions_then_request(world, monkeypatch):
 
     # hộp thư của An có đúng khoản của An
     inbox = an.get("/api/my/requests").json()
-    assert len(inbox) == 1 and inbox[0]["amount"] == 233334 and inbox[0]["group"] == "Đi ăn" and inbox[0]["payer"] == "Chi"
+    assert len(inbox) == 1 and inbox[0]["amount"] == 233300 and inbox[0]["group"] == "Đi ăn" and inbox[0]["payer"] == "Chi"
     assert chi.get("/api/my/requests").json() == []  # Chi không phải chuyển
 
     info = an.get(f"/api/pay/{inbox[0]['token']}").json()
@@ -187,3 +190,46 @@ def test_pages_are_served(app_):
     c = TestClient(app_)
     assert c.get("/").status_code == 200
     assert c.get("/pay/abc").status_code == 200
+
+
+def test_multi_image_multi_bill_is_merged(world, monkeypatch):
+    """Ba ảnh, bill_of=0,0,1: hai bill, bill đầu gồm hai ảnh. Món được gộp và đánh số liên tục."""
+    seen = []
+
+    def fake_ocr(paths):
+        seen.append(paths)
+        n = 1 if isinstance(paths, list) else 2  # bill 1 có hai ảnh (danh sách), bill 2 một ảnh
+        return Receipt(items=[Item(name=f"Món {n}", total=100000 * n)], vat=10000 * n, total=110000 * n)
+
+    monkeypatch.setattr(llm, "ocr_receipt", fake_ocr)
+    chi, gid = world["chi"], world["gid"]
+    files = [("image", (f"b{i}.jpg", io.BytesIO(b"x"), "image/jpeg")) for i in range(3)]
+    r = chi.post("/api/bills", data={"group_id": gid, "bill_of": "0,0,1", "participants": "anan,binh,chi",
+                                      "bank_id": "VCB", "account_no": "0123456789"}, files=files)
+    assert r.status_code == 200, r.text
+    b = r.json()
+    assert len(b["bills"]) == 2 and [x["name"] for x in b["bills"]] == ["Bill 1", "Bill 2"]
+    assert len(b["bills"][0]["images"]) == 2 and len(b["bills"][1]["images"]) == 1
+    # bill 1 gửi cả danh sách hai ảnh cho model, bill 2 gửi một đường dẫn
+    assert sorted(len(s) if isinstance(s, list) else 1 for s in seen) == [1, 2]
+    assert [i["name"] for i in b["receipt"]["items"]] == ["Món 1", "Món 2"]
+    assert b["receipt"]["vat"] == 30000 and b["receipt"]["total"] == 330000
+
+
+def test_bill_of_must_match_image_count(world):
+    chi, gid = world["chi"], world["gid"]
+    files = [("image", (f"b{i}.jpg", io.BytesIO(b"x"), "image/jpeg")) for i in range(2)]
+    r = chi.post("/api/bills", data={"group_id": gid, "bill_of": "0", "bank_id": "VCB", "account_no": "0123456789"}, files=files)
+    assert r.status_code == 400
+
+
+def test_split_returns_per_person_details(world, monkeypatch):
+    chi, gid = world["chi"], world["gid"]
+    bill = _create(chi, gid).json()
+    monkeypatch.setattr(
+        llm, "parse_split", lambda u, r, m: SplitPlan(assignments=[Assignment(index=1, participants=["An"])])
+    )
+    b = chi.post(f"/api/bills/{bill['id']}/split", json={}).json()
+    d = b["result"]["details"]["An"]
+    assert d["subtotal"] + d["extras"] == b["result"]["per_person"]["An"]
+    assert any(l["name"] == "Bia" and (l["share_num"], l["share_den"]) == (1, 1) for l in d["lines"])

@@ -61,21 +61,22 @@ def _chat_json(tool: str, model: str, messages: list, log_input, schema_cls, ret
     raise RuntimeError(f"{tool} lỗi: {last_err}") from last_err
 
 
-def ocr_receipt(image_path: str) -> Receipt:
+def ocr_receipt(image_paths: str | list[str]) -> Receipt:
+    """Đọc một hóa đơn. Hóa đơn dài chụp nhiều ảnh thì truyền cả danh sách, model gộp thành một hóa đơn."""
     config.require("OCR_MODEL")
-    mime = mimetypes.guess_type(image_path)[0] or "image/jpeg"
-    b64 = base64.b64encode(Path(image_path).read_bytes()).decode()
+    paths = [image_paths] if isinstance(image_paths, str) else list(image_paths)
+    if not paths:
+        raise ValueError("cần ít nhất một ảnh hóa đơn")
+    parts: list[dict] = [{"type": "text", "text": prompts.OCR_USER if len(paths) == 1 else prompts.OCR_USER_MULTI}]
+    for path in paths:
+        mime = mimetypes.guess_type(path)[0] or "image/jpeg"
+        b64 = base64.b64encode(Path(path).read_bytes()).decode()
+        parts.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}})
     messages = [
         {"role": "system", "content": prompts.OCR_SYSTEM},
-        {
-            "role": "user",
-            "content": [
-                {"type": "text", "text": prompts.OCR_USER},
-                {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}},
-            ],
-        },
+        {"role": "user", "content": parts},
     ]
-    return _chat_json("read_receipt", config.OCR_MODEL, messages, {"image": image_path}, Receipt)
+    return _chat_json("read_receipt", config.OCR_MODEL, messages, {"images": paths}, Receipt)
 
 
 def transcribe(audio_path: str, members: list[str] | None = None) -> str:
@@ -114,3 +115,27 @@ def parse_split(utterance: str, receipt: Receipt, members: list[str]) -> SplitPl
         {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
     ]
     return _chat_json("parse_split", config.PARSE_MODEL, messages, payload, SplitPlan)
+
+
+def write_reminder(payer: str, member: str, amount: int, title: str, tone: str, days: int) -> str:
+    """Viết lời nhắc trả tiền. `tone`: 'khéo' hoặc 'lầy'. Chỉ viết lời, số tiền do code truyền vào."""
+    config.require("PARSE_MODEL")
+    payload = {
+        "nguoi_nhac": payer, "nguoi_duoc_nhac": member, "so_tien": f"{amount:,}".replace(",", ".") + "đ",
+        "ten_keo": title, "kieu": tone, "so_ngay_chua_tra": days,
+    }
+    started = time.time()
+    messages = [
+        {"role": "system", "content": prompts.REMIND_SYSTEM},
+        {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+    ]
+    try:
+        resp = _client().chat.completions.create(model=config.PARSE_MODEL, messages=messages, temperature=0.8)
+        text = (resp.choices[0].message.content or "").strip().strip('"').strip()
+        if not text:
+            raise ValueError("model trả về rỗng")
+        _log("write_reminder", config.PARSE_MODEL, payload, out=text, started=started)
+        return text
+    except Exception as e:  # noqa: BLE001
+        _log("write_reminder", config.PARSE_MODEL, payload, error=str(e), started=started)
+        raise RuntimeError(f"write_reminder lỗi: {e}") from e

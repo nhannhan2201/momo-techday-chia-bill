@@ -1,0 +1,37 @@
+# Deploy lên Render bằng Blueprint: Dashboard > New > Blueprint > chọn repo này.
+# Key AI KHÔNG ghi ở đây: Render sẽ hỏi giá trị các biến "sync: false" lúc tạo.
+services:
+  - type: web
+    name: ai-bao
+    runtime: docker
+    plan: starter            # gói free tự ngủ sau 15 phút và không có ổ đĩa lưu bền (xem README, mục Deploy)
+    healthCheckPath: /api/health
+    envVars:
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_BASE_URL
+        sync: false
+      - key: OCR_MODEL
+        sync: false
+      - key: PARSE_MODEL
+        sync: false
+      - key: ASR_MODEL
+        sync: false
+      - key: SEED_DEMO          # tạo tài khoản dùng thử nam / demo123 và dữ liệu kèo mẫu
+        value: "1"
+      - key: DEMO_MODE          # nút "Giả lập tiền về" cho giám khảo
+        value: "1"
+      - key: COOKIE_SECURE
+        value: "1"
+      - key: MAX_BILLS_PER_DAY  # tài khoản dùng thử được nhiều giám khảo dùng chung
+        value: "150"
+      - key: BILLS_DB
+        value: /data/bills.db
+      - key: UPLOAD_DIR
+        value: /data/uploads
+      - key: TOOL_LOG_PATH
+        value: /data/logs/tool_calls.jsonl
+    disk:
+      name: ai-bao-data
+      mountPath: /data
+      sizeGB: 1
