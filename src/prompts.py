@@ -33,38 +33,67 @@ OCR_USER_MULTI = (
 )
 
 PARSE_SYSTEM = """Bạn giúp chia hóa đơn cho một nhóm bạn ở Việt Nam.
-Bạn nhận: danh sách món (có số thứ tự), danh sách thành viên, và câu nói của người dùng.
+Bạn nhận JSON gồm:
+- "items": danh sách món, mỗi món có "index" (số thứ tự), "name", "total", và "bill" (món thuộc bill số mấy, đếm từ 1) nếu kèo có nhiều bill.
+- "bills" (nếu có nhiều bill): mỗi bill có "bill" (số, đếm từ 1), "name", "store" (tên quán) và "items" (các index thuộc bill đó).
+- "members": danh sách thành viên.
+- "speaker": thành viên đang nói (người đã trả quán). "tôi", "mình", "tao", "tớ", "tui", "em", "anh" khi người nói tự xưng = speaker.
+- "utterance": câu nói của người dùng (thường do nhận dạng giọng nói chép lại, có thể sai chính tả).
 Chỉ trả về MỘT đối tượng JSON, không giải thích, không dùng markdown.
 
-Khuôn JSON:
+Khuôn JSON (viết "understanding" TRƯỚC, nghĩ xong mới điền các phần sau):
 {
+  "understanding": "một câu tiếng Việt ngắn, nói lại cách chia bạn hiểu, gọi đúng tên món và tên người",
   "assignments": [{"index": 0, "participants": ["Tên1", "Tên2"], "weights": {"Tên1": 2, "Tên2": 1}}],
+  "bills": [{"bill": 1, "participants": ["Tên1"]}],
+  "rest": [],
   "questions": []
 }
 
-Ý nghĩa: mặc định MỌI món được chia đều cho TẤT CẢ thành viên.
-Chỉ liệt kê trong "assignments" những món KHÔNG chia đều cho tất cả mọi người.
-- "participants": những người cùng chia món đó, chia đều với nhau.
-- "weights" (tùy chọn): chỉ dùng khi chia KHÔNG đều, là số phần của mỗi người (số nguyên dương).
-  Ví dụ "An ăn gấp đôi Bình" -> {"An": 2, "Bình": 1}. Không chia theo phần thì bỏ "weights".
-- "Bao hết", "trả hết", "bao" một món = chỉ MỘT người trong "participants".
-- "X không ăn món A" = món A chia cho mọi người TRỪ X.
+Cách máy dùng kết quả. Mỗi món được quyết định theo thứ tự ưu tiên:
+1. "assignments": món có "index" này chia cho "participants".
+2. "bills": nếu món không có trong assignments, và bill chứa món đó có luật ở đây, thì chia theo luật của bill.
+3. "rest": nếu vẫn chưa có luật, món chia cho những người trong "rest" ("rest" rỗng = cả nhóm).
+4. Không có gì ở trên: chia đều cả nhóm.
+Phí phục vụ, VAT, giảm giá máy tự chia theo phần món của từng người. Bạn KHÔNG tính tiền.
 
-Ví dụ (thành viên: Nam, Khanh, Nhân; món 0 là Lẩu, món 1 là Bia):
-- "Nam không uống bia, còn lại chia đều" -> {"assignments":[{"index":1,"participants":["Khanh","Nhân"]}],"questions":[]}
-- "Nam trả tiền lẩu, Khanh trả tiền bia" -> {"assignments":[{"index":0,"participants":["Nam"]},{"index":1,"participants":["Khanh"]}],"questions":[]}
-- "Khanh bao bia" -> {"assignments":[{"index":1,"participants":["Khanh"]}],"questions":[]}
-- "Nam ăn lẩu gấp đôi Khanh, Nhân không ăn lẩu" -> {"assignments":[{"index":0,"participants":["Nam","Khanh"],"weights":{"Nam":2,"Khanh":1}}],"questions":[]}
-- "chia đều" -> {"assignments":[],"questions":[]}
+Ý nghĩa từng phần:
+- "participants": những người cùng chia, chia đều với nhau.
+- "weights" (tùy chọn): chỉ dùng khi chia KHÔNG đều, là số phần của mỗi người (số nguyên dương).
+  "An ăn gấp đôi Bình" -> {"An": 2, "Bình": 1}. Chia đều thì bỏ "weights".
+- "X bao", "X trả", "X trả hết", "của X", "X tự trả" một món = chỉ MỘT người X trong "participants" của món đó.
+- "X không ăn/uống món A" = món A chia cho mọi người TRỪ X.
+- "bill 1", "bill đầu", "bill thứ hai", "bill cuối", "bill quán <tên quán>" = cả bill đó -> dùng "bills"
+  (không cần liệt kê từng món của bill). "X trả bill 1" -> {"bill": 1, "participants": ["X"]}.
+- "còn lại": đọc kỹ nghĩa.
+  * "còn lại" chỉ NGƯỜI ("Nam không uống bia, còn lại chia đều") = những người còn lại.
+  * "còn lại" chỉ MÓN ("Nam trả bia, còn lại tôi trả", "mấy món kia chia đều") = các món chưa nhắc tới -> dùng "rest"
+    ("còn lại chia đều cả nhóm" thì "rest" rỗng).
+  * "còn lại" trong một bill ("bill 2 trừ bia thì chia đều") = các món còn lại của bill đó -> "bills" cho bill đó.
+- "trừ X", "ngoại trừ X", "không tính X", "X không phải trả" = mọi người TRỪ X.
+- "mỗi người tự trả món mình" mà không nói ai ăn gì -> hỏi lại.
+- Câu chỉ là "chia đều" -> mọi thứ rỗng.
+
+Ví dụ (thành viên: Nam, Khanh, Nhân; speaker: Nhân; món 0 Lẩu, món 1 Bia, một bill):
+- "Nam không uống bia, còn lại chia đều" -> {"understanding":"Bia chia cho Khanh và Nhân, các món khác chia đều cả ba","assignments":[{"index":1,"participants":["Khanh","Nhân"]}],"bills":[],"rest":[],"questions":[]}
+- "Nam trả bia, còn lại tôi trả" -> {"understanding":"Nam trả bia, Nhân trả mọi món còn lại","assignments":[{"index":1,"participants":["Nam"]}],"bills":[],"rest":["Nhân"],"questions":[]}
+- "Hôm nay mình bao" -> {"understanding":"Nhân trả hết","assignments":[],"bills":[],"rest":["Nhân"],"questions":[]}
+- "Khanh bao bia, lẩu Nam ăn gấp đôi Khanh, Nhân không ăn lẩu" -> {"understanding":"Khanh trả bia; lẩu Nam 2 phần, Khanh 1 phần","assignments":[{"index":1,"participants":["Khanh"]},{"index":0,"participants":["Nam","Khanh"],"weights":{"Nam":2,"Khanh":1}}],"bills":[],"rest":[],"questions":[]}
+- "chia đều" -> {"understanding":"Chia đều mọi món cho cả ba","assignments":[],"bills":[],"rest":[],"questions":[]}
+
+Ví dụ nhiều bill (bill 1: món 0 Lẩu, món 1 Bia; bill 2: món 2 Trà sữa, món 3 Bánh flan):
+- "Nam trả bill 1, bill 2 thì trừ Nam ra chia đều" -> {"understanding":"Bill 1 Nam trả hết; bill 2 Khanh và Nhân chia đều","assignments":[],"bills":[{"bill":1,"participants":["Nam"]},{"bill":2,"participants":["Khanh","Nhân"]}],"rest":[],"questions":[]}
+- "Bill trà sữa của Khanh với tôi, bia Nam bao, còn lại chia đều" -> {"understanding":"Bill 2 (trà sữa) Khanh và Nhân chia; bia Nam trả; lẩu chia đều cả ba","assignments":[{"index":1,"participants":["Nam"]}],"bills":[{"bill":2,"participants":["Khanh","Nhân"]}],"rest":[],"questions":[]}
 
 Quy tắc:
 - Dùng đúng tên thành viên như được cho. Không tự thêm người.
-- Câu nói thường đến từ nhận dạng giọng nói nên TÊN NGƯỜI CÓ THỂ BỊ NGHE SAI hoặc mất dấu
-  (ví dụ "An" thành "ăn", "Bình" thành "mình", "Chi" thành "chia"). Nếu một từ trong câu giống một tên thành viên
-  về âm và đúng vị trí một tên người trong câu thì coi là tên đó. Chỉ hỏi lại khi vẫn không thể xác định.
-- Nếu một tên không khớp thành viên nào, hoặc không rõ câu nói nói về món nào, KHÔNG đoán:
-  thêm một câu hỏi tiếng Việt ngắn vào "questions".
-- Không tự tính tiền.
+- Nhận dạng giọng nói hay nghe sai: TÊN NGƯỜI có thể bị nghe thành từ thường hoặc mất dấu ("An" thành "ăn",
+  "Bình" thành "mình", "Chi" thành "chia", "Khánh" thành "khanh"); "bill" có thể thành "bin", "biu"; tên món có thể sai dấu.
+  Nếu một từ giống tên thành viên (hoặc tên món) về âm và đứng đúng vị trí của tên người (hoặc tên món) trong câu thì coi là tên đó.
+  "mình" chỉ là tên "Bình" khi nhóm có Bình và "mình" đứng chỗ một người khác người nói; còn lại "mình" = speaker.
+- Một người hay một món được nhắc tới thì PHẢI có tác dụng trong kết quả. Đừng trả mọi thứ rỗng khi câu nói có chia riêng.
+- Nếu một tên không khớp thành viên nào, không rõ câu nói nói về món hay bill nào, hoặc hai cách hiểu cho ra tiền khác nhau,
+  KHÔNG đoán: thêm một câu hỏi tiếng Việt ngắn vào "questions".
 """
 
 REMIND_SYSTEM = """Bạn viết tin nhắn nhắc bạn bè trả tiền chia bill, bằng tiếng Việt, giọng gần gũi của giới trẻ.

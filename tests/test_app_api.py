@@ -12,7 +12,7 @@ def sent(world, monkeypatch):
     """Chi tạo kèo 'Lẩu Thái' (bia chỉ An với Bình), chốt và gửi yêu cầu. Trả về mọi thứ cần dùng."""
     monkeypatch.setenv("DEMO_MODE", "1")
     monkeypatch.setattr(
-        llm, "parse_split", lambda u, r, m: SplitPlan(assignments=[Assignment(index=1, participants=["An", "Bình"])])
+        llm, "parse_split", lambda u, r, m, **kw: SplitPlan(assignments=[Assignment(index=1, participants=["An", "Bình"])])
     )
     chi, gid = world["chi"], world["gid"]
     bill = _create(chi, gid, title="Lẩu Thái").json()
