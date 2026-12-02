@@ -73,7 +73,7 @@ JavaScript thuần, không cần build. Mỗi màn là một object `{load, view
 | `web/app/create.js` | Tạo kèo: chụp bill, kiểm tra ảnh, kiểm tra món, chọn người, nói cách chia (giữ nút để ghi âm), chốt số tiền |
 | `web/app/track.js` | Theo dõi thanh toán, tổng kết tháng (xuất ảnh story 9:16 để khoe) |
 | `web/app/social.js` | Tab Nhóm (kết bạn bằng số điện thoại hoặc mã QR, lập nhóm, chi tiết nhóm, làm lại kèo), tab Tôi |
-| `web/app/pay.html`, `pay.js` | Trang người được chia `/pay/<token>`, không cần đăng nhập |
+| `web/app/pay.html`, `pay.js` | Trang người được chia `/pay/<token>`, không cần đăng nhập. Thêm `?xem=keo` để xem cả kèo (ai trả rồi, ai chưa, bục "Ai trả nhanh nhất?"), dòng của mình có nút "Trả ngay" |
 | `web/app/app.css`, `fonts/`, `img/` | Màu, chữ (Baloo 2, Be Vietnam Pro, tự lưu trữ), logo, sticker |
 | `web/app/motion.css`, `motion.js` | Chuyển động: linh vật cử động theo tính cách (chạm vào linh vật ở trang chủ để nó nhảy và nói), màn chờ AI soi bill có các bước, khung xương khi tải, chuyển màn theo hướng, thẻ hiện lần lượt, số tiền chạy, pháo giấy khi gửi link, có người trả, tổng kết, nút nhấn có lực, sóng âm theo giọng thật. Chỉ dùng CSS và canvas; điện thoại bật "giảm chuyển động" thì tự tắt |
 
@@ -87,7 +87,7 @@ JavaScript thuần, không cần build. Mỗi màn là một object `{load, view
 | Nhóm, lập nhóm, chi tiết nhóm | `#/nhom`, `#/nhom/moi`, `#/nhom/<id>` |
 | Tôi | `#/toi` |
 | Kết bạn qua link hoặc mã QR | `#/ket-ban/<tên đăng nhập>` |
-| Người được chia | `/pay/<token>` |
+| Người được chia | `/pay/<token>` (thêm `?xem=keo`: xem cả kèo) |
 
 ## Deploy cho giám khảo dùng online
 
@@ -145,7 +145,7 @@ Kết quả AI (`SplitPlan`) có 4 tầng, máy áp dụng theo thứ tự ưu t
 | Tab Tôi | `GET/PUT /api/me/profile`, `PUT /api/me/settings`, `GET /api/me/qr.png` (mã kết bạn), `POST /api/auth/password` |
 | Theo dõi thanh toán | `GET /api/bills/{id}/tracking` (tiến độ, bục "ai trả nhanh nhất", ai còn nợ) |
 | Nhắc nợ khéo/lầy | `POST /api/bills/{id}/remind` body `{member?, tone: "khéo"/"lầy"}` (AI viết, mỗi người tối đa 1 lần / 12 giờ) |
-| Màn của người được chia | `GET /api/pay/{token}` (chi tiết từng dòng), `POST …/agree` (đồng ý phần này), `POST …/paid` (tôi đã chuyển) |
+| Màn của người được chia | `GET /api/pay/{token}` (chi tiết từng dòng), `GET …/board` (cả kèo, không có phần nhắc nợ), `POST …/agree` (đồng ý phần này), `POST …/paid` (tôi đã chuyển) |
 | Thông báo | `GET /api/notifications`, `GET /api/notifications/count`, `POST /api/notifications/read` |
 | Bạn bè, nhóm, tài khoản nhận tiền | `/api/friends/*`, `/api/groups/*`, `/api/payees/*` (đã có từ trước) |
 
@@ -164,7 +164,7 @@ Cập nhật lần cuối khi hoàn thành bước API. Kế hoạch gốc có 1
 | 4 | Sửa tên nghe sai ở bước ASR | Xong bằng prompt `parse_split`, không cần bước riêng |
 | 5 | API JSON cho app (token Bearer, trang chủ, theo dõi, chờ thu/đang nợ) | **Xong** |
 | 6 | Nhắc nợ khéo/lầy do AI viết, tự nhắc sau 24 giờ (tắt được theo người và theo nhóm) | Xong |
-| 7 | Trang người được chia | **Xong**: web `/pay/<token>`, không cần đăng nhập, chi tiết từng dòng, QR, chép số tài khoản |
+| 7 | Trang người được chia | **Xong**: web `/pay/<token>`, không cần đăng nhập, chi tiết từng dòng, QR, chép số tài khoản; trả xong xem được cả kèo (`?xem=keo`), lịch sử kèo trong nhóm cũng mở trang này |
 | 8 | Bạn bè bằng số điện thoại, mã QR kết bạn, "Làm lại kèo này", người chưa dùng app | **Xong** |
 | 9 | Tổng kết tháng (Phú bà, Trả muộn nhất, Món ruột), xuất ảnh story | **Xong** |
 | 10 | Deploy HTTPS, thử webhook ngân hàng thật, siết bảo mật | Đã có `Dockerfile`, `render.yaml`, giới hạn đăng nhập sai và số kèo mỗi ngày. **Còn**: deploy thật, thử webhook thật |
@@ -189,7 +189,7 @@ Cập nhật lần cuối khi hoàn thành bước API. Kế hoạch gốc có 1
 4. **Dùng số liệu kèo Lẩu Thái** (đặc tả mục 6) cho tài khoản demo và video, để ảnh trên slide khớp với app. Số tiền luôn lấy từ backend, đừng tự tính ở app.
 5. **Giữ demo ổn định**: bật `DEMO_MODE=1` để có nút "Mô phỏng đã chuyển" (giám khảo không chuyển tiền thật được) và nói rõ điều này trong tài liệu nộp. Tên người ngắn dễ bị nghe sai nên thu âm demo ở nơi yên tĩnh.
 6. **Điểm rủi ro cần thử sớm**: (a) QR do app tạo có hiện đúng số tiền và nội dung trên app ngân hàng/MoMo thật không, (b) webhook SePay/Casso (viết theo tài liệu, chưa thử thật), (c) FCM nếu muốn thông báo đẩy. Thiếu thời gian thì ưu tiên (a); (b) có thể thay bằng nút "Đã nhận" xác nhận tay đã có sẵn.
-7. **Trước khi nộp**: chạy `python -m pytest -q` (103 test, không cần key), `python run_rules.py` và `python run_batch.py data/cases_text.json` / `data/cases_audio.json` (cần key, tốn rất ít tiền), kiểm tra `logs/tool_calls.jsonl` ghi đủ các lần gọi model.
+7. **Trước khi nộp**: chạy `python -m pytest -q` (106 test, không cần key), `python run_rules.py` và `python run_batch.py data/cases_text.json` / `data/cases_audio.json` (cần key, tốn rất ít tiền), kiểm tra `logs/tool_calls.jsonl` ghi đủ các lần gọi model.
 8. **Cộng tác trên git**: mỗi người một nhánh, không làm trực tiếp trên `main`. Nhánh `Khanh` chứa phần backend; nhánh `nam-web-ui` làm tiếp từ `Khanh` (web app và phần backend còn thiếu). Mở Pull Request để xem và gộp.
 
 ## Giọng nói bằng ElevenLabs (tùy chọn)
@@ -221,7 +221,7 @@ Grok nghe "An" thành "ăn", "Bình" thành "mình", "chia" thành "chi"; Eleven
 ## Kiểm thử
 
 ```bash
-python -m pytest -q                       # 103 test: tính tiền, API, luồng web từng bước, VietQR, đối soát, luật chia (không cần key)
+python -m pytest -q                       # 106 test: tính tiền, API, luồng web từng bước, VietQR, đối soát, luật chia (không cần key)
 python run_rules.py                       # 16 câu chia khó, chỉ gọi model hiểu câu
 python run_batch.py data/cases_text.json  # 12 ca: ảnh + câu chữ
 python run_batch.py data/cases_audio.json # 12 ca: ảnh + giọng nói

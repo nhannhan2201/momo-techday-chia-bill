@@ -62,11 +62,10 @@ def test_full_flow_with_questions_then_request(world, monkeypatch):
     assert bill["members"] == ["An", "Bình", "Chi"] and bill["payer"] == "Chi" and bill["owner"] == "chi"
     assert bill["group"] == {"id": gid, "name": "Đi ăn"}
 
-    # Model 2 hỏi lại -> chưa được gửi yêu cầu
+    # Model 2 hỏi lại: vẫn có kết quả (món chưa rõ chia đều), người dùng chọn nói lại cho rõ
     monkeypatch.setattr(llm, "parse_split", lambda u, r, m, **kw: SplitPlan(questions=["Bia ai uống?"]))
     b = chi.post(f"/api/bills/{bill['id']}/split", json={}).json()
-    assert b["status"] == "needs_clarification"
-    assert chi.post(f"/api/bills/{bill['id']}/request").status_code == 409
+    assert b["status"] == "needs_clarification" and b["result"]["total"] == 600000
 
     # người dùng sửa câu, Model 2 hiểu: bia chỉ An với Bình
     monkeypatch.setattr(
@@ -233,3 +232,40 @@ def test_split_returns_per_person_details(world, monkeypatch):
     d = b["result"]["details"]["An"]
     assert d["subtotal"] + d["extras"] == b["result"]["per_person"]["An"]
     assert any(l["name"] == "Bia" and (l["share_num"], l["share_den"]) == (1, 1) for l in d["lines"])
+
+
+def test_request_allowed_when_ai_still_has_questions(world, monkeypatch):
+    """Chốt sổ bấm được trong mọi trường hợp: AI còn câu hỏi thì món chưa rõ chia đều, vẫn gửi link được."""
+    chi = world["chi"]
+    bill = _create(chi, world["gid"]).json()
+    monkeypatch.setattr(llm, "parse_split", lambda u, r, m, **kw: SplitPlan(questions=["Bia ai uống?"]))
+    b = chi.post(f"/api/bills/{bill['id']}/split", json={}).json()
+    assert b["status"] == "needs_clarification"
+    b = chi.post(f"/api/bills/{bill['id']}/request").json()
+    assert b["status"] == "requested"
+    assert sum(r["amount"] for r in b["requests"]) + b["result"]["per_person"]["Chi"] == b["result"]["total"] == 600000
+
+
+def test_draft_without_split_cannot_be_requested(world):
+    chi = world["chi"]
+    bill = _create(chi, world["gid"]).json()
+    assert chi.post(f"/api/bills/{bill['id']}/request").status_code == 409
+
+
+def test_pay_board_shows_whole_bill_without_reminders(world):
+    """Người được chia xem cả kèo bằng link trả tiền: ai trả rồi ai chưa, không có phần nhắc nợ. Khách không cần đăng nhập."""
+    chi = world["chi"]
+    bill = _create(chi, world["gid"]).json()
+    chi.post(f"/api/bills/{bill['id']}/split", json={})
+    b = chi.post(f"/api/bills/{bill['id']}/request").json()
+    req = b["requests"][0]
+    guest = TestClient(world["app"])  # khách mở link, chưa đăng nhập
+    board = guest.get(f"/api/pay/{req['token']}/board").json()
+    assert board["me"] == req["member"] and board["payer"] == "Chi" and board["group"] == "Đi ăn"
+    assert [(p["member"], p["paid"]) for p in board["people"]] == [("An", False), ("Bình", False)]
+    assert board["collected"] == 0 and board["remaining"] == sum(r["amount"] for r in b["requests"])
+    assert all(not ({"can_remind", "reminders", "username"} & set(o)) for o in board["owing"])
+    # người tạo kèo vẫn thấy đủ phần nhắc nợ
+    t = chi.get(f"/api/bills/{bill['id']}/tracking").json()
+    assert all("can_remind" in o for o in t["owing"])
+    assert guest.get("/api/pay/khongco/board").status_code == 404

@@ -169,8 +169,8 @@ S.photos = {
           : `<div class="empty dash-top">Chưa có ảnh nào. Chọn bill này rồi bấm "Thêm ảnh" bên dưới nha.</div>`}
         </div>`).join('')}
         <div class="row">
-          <a class="btn sm grow" href="#/keo/moi/chup?bill=${d.sel}">${ico('plus', 18, 3)}Thêm ảnh vào ${esc(d.bills[d.sel].name)}</a>
-          <a class="btn sm grow" style="background:var(--yellow-l)" href="#/keo/moi/chup?bill=new">${ico('plus', 18, 3)}Thêm bill mới</a>
+          <a class="btn sm grow" style="font-size:clamp(13px,3.8vw,16px);gap:6px;padding:0 10px" href="#/keo/moi/chup?bill=${d.sel}">${ico('plus', 18, 3)}Thêm ảnh vào ${esc(d.bills[d.sel].name)}</a>
+          <a class="btn sm grow" style="background:var(--yellow-l);font-size:clamp(13px,3.8vw,16px);gap:6px;padding:0 10px" href="#/keo/moi/chup?bill=new">${ico('plus', 18, 3)}Thêm bill mới</a>
         </div>
       </div>
       <div class="actbar"><button class="btn blue full shine" data-act="confirm" ${n ? '' : 'disabled'}>${ico('check', 22, 3)}Xác nhận bill</button></div>
@@ -529,7 +529,7 @@ S.voice = {
       ${topBar('Nói cách chia', `#/keo/${b.id}/nguoi`, 'Bước 2/3')}
       <div class="pad stack" style="gap:14px">
         <div class="voice" id="vbox" style="margin-top:14px">
-          ${mascot('dangnghe', 'position:absolute;right:-10px;top:-34px;width:100px;transform:rotate(6deg);z-index:1')}
+          ${mascot('dangnghe', 'position:absolute;right:-6px;top:-20px;width:90px;transform:rotate(6deg);z-index:1')}
           <div class="row" style="gap:8px"><span style="width:30px;height:30px;border-radius:15px;background:var(--red);border:2px solid #fff;display:flex;align-items:center;justify-content:center">${ico('mic', 16, 2.5)}</span>
             <b style="font-size:14px" id="vhead" data-idle="${said ? 'Bạn vừa nói' : 'Giữ nút micro rồi nói'}">${said ? 'Bạn vừa nói' : 'Giữ nút micro rồi nói'}</b><span class="small" id="vtime" style="color:#D5DDF0;margin-left:auto;margin-right:70px"></span></div>
           <div class="wave" style="margin-top:8px">${wave}</div>
@@ -540,8 +540,8 @@ S.voice = {
           <button class="linkbtn" data-act="type">${ico('keyboard', 16, 2.3)} Gõ chữ</button></div>
         ${st.splitting ? bubble('<span class="typing"><i></i><i></i><i></i></span> Mình đang hiểu cách chia...') : res ? (b.plan && b.plan.understanding ? bubble(`<b>Mình hiểu là:</b> ${esc(b.plan.understanding)}`) : '') + `<div class="stack ${st.fresh ? 'fresh' : ''}" style="gap:14px">` + b.members.map((m) => {
           const det = res.details && res.details[m];
-          return `<div class="card flat person"><span>${av(m)}</span><div class="grow">
-            <div class="row" style="justify-content:space-between"><b style="font-size:15px">${esc(m)}${m === b.payer ? ' <span class="chip">bạn · trả quán</span>' : ''}</b><span class="money" style="font-size:18px">${money(res.per_person[m])}</span></div>
+          return `<div class="card flat person"><span>${av(m)}</span><div class="grow" style="min-width:0">
+            <div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px"><b style="font-size:15px;min-width:0;overflow-wrap:anywhere">${esc(m)}${m === b.payer ? ' <span class="chip">bạn · trả quán</span>' : ''}</b><span class="money" style="font-size:18px;white-space:nowrap">${money(res.per_person[m])}</span></div>
             ${breakdown(det)}
             <div class="chips">${chipsFor(det, n, (b.bills || []).length > 1) || '<span class="small muted">Không chia món nào</span>'}</div></div></div>`;
         }).join('') + `</div><p class="small muted center" style="margin:0">Số trên là tiền cuối cùng mỗi người chuyển: đã cộng phí, VAT và trừ giảm giá.</p>` : '<div class="empty">Giữ nút micro để nói cách chia nha</div>'}
@@ -549,10 +549,10 @@ S.voice = {
       <div class="actbar">
         <span class="col" style="align-items:center;gap:4px"><button class="mic" id="mic" aria-label="Giữ để nói">${ico('mic', 30, 2.5)}</button>
           <span class="small" id="miclbl" style="font-weight:800;white-space:nowrap">Giữ để nói</span></span>
-        <a href="#/keo/${b.id}/chot" class="btn yellow grow shine ${st.fresh && b.status === 'ready' ? 'wiggle' : ''}" style="height:66px;border-radius:20px;box-shadow:0 6px 0 var(--ink);gap:12px" ${b.status === 'ready' ? '' : 'disabled'}>
-          <span style="width:42px;height:42px;border-radius:13px;background:var(--navy);color:var(--yellow);border:2.5px solid var(--ink);display:flex;align-items:center;justify-content:center;transform:rotate(-6deg)">${ico('ledger', 22, 2.3)}</span>
+        <button class="btn yellow grow shine ${st.fresh && b.status === 'ready' ? 'wiggle' : ''}" data-act="chot" style="height:66px;border-radius:20px;box-shadow:0 6px 0 var(--ink);gap:12px" ${st.splitting ? 'disabled' : ''}>
+          <span style="width:42px;height:42px;border-radius:13px;background:var(--navy);color:var(--yellow);border:2.5px solid var(--ink);display:flex;align-items:center;justify-content:center;transform:rotate(-6deg);flex-shrink:0">${ico('ledger', 22, 2.3)}</span>
           <span class="col" style="align-items:flex-start;line-height:1"><span style="font-size:27px">Chốt sổ!</span><span style="font-family:var(--body);font-size:11px;font-weight:700">Tính tiền từng người</span></span>
-        </a>
+        </button>
       </div>
     </div>`;
   },
@@ -580,6 +580,15 @@ S.voice = {
     mic.addEventListener('contextmenu', (e) => e.preventDefault());
   },
   act: {
+    // Chốt sổ bấm được trong mọi trường hợp: AI còn chỗ chưa chắc thì món chưa rõ chia đều cho cả nhóm,
+    // chưa chia được lần nào thì chia đều luôn rồi sang bước chốt
+    chot: async () => {
+      if (!App.data.result) {
+        busy(true, 'Mình đang tính tiền', '', 'dangnghe');
+        try { App.data = await post(`/api/bills/${App.data.id}/split`, { utterance: 'chia đều' }); } finally { busy(false); }
+      }
+      go(`#/keo/${App.data.id}/chot`);
+    },
     type: () => sheet(`<h2>Gõ cách chia</h2>
       <textarea class="input" id="ut" placeholder="Ví dụ: Lẩu với bò chia đều 5 người. Nam không ăn tôm. Huy bao nước.">${esc(App.data.utterance && App.data.utterance !== 'chia đều' ? App.data.utterance : '')}</textarea>
       <button class="btn yellow" data-act="send">Chia theo câu này</button>`, {
@@ -679,7 +688,7 @@ S.confirm = {
   load: async (p) => {
     const [bill, payees] = await Promise.all([api(`/api/bills/${p.id}`), api('/api/payees')]);
     if (bill.status === 'requested') { setTimeout(() => go(`#/keo/${p.id}/theo-doi`)); throw new Error('Kèo đã gửi link rồi'); }
-    if (bill.status !== 'ready') { setTimeout(() => go(`#/keo/${p.id}/cach-chia`)); throw new Error('Cần chia xong trước khi chốt'); }
+    if (!bill.result) { setTimeout(() => go(`#/keo/${p.id}/cach-chia`)); throw new Error('Cần chia xong trước khi chốt'); }
     return { bill, payees };
   },
   view: ({ bill, payees }) => {
@@ -689,7 +698,7 @@ S.confirm = {
     return `<div class="screen with-bar" style="background:var(--mint)">
       ${topBar('Chốt số tiền', `#/keo/${bill.id}/cach-chia`, 'Bước 3/3').replace('class="top"', 'class="top" style="background:var(--mint)"')}
       <div class="pad" style="position:relative;margin-top:10px">
-        ${mascot('100', 'position:absolute;right:6px;top:-26px;width:92px;transform:rotate(8deg);z-index:2', { cls: 'stamp' })}
+        ${mascot('100', 'position:absolute;right:14px;top:-26px;width:88px;transform:rotate(8deg);z-index:2', { cls: 'stamp' })}
         <div class="receipt">
           <button class="linkbtn" data-act="rename" style="display:flex;color:var(--muted);font-size:12px;font-weight:800;letter-spacing:.06em;padding-right:90px;text-align:left" aria-label="Đổi tên kèo">KÈO ${esc((bill.title || 'chưa đặt tên').toUpperCase())} · ${dm(bill.created)} ✎</button>
           <div class="money" style="font-size:40px;margin-top:2px"><span data-count="${r.total}" data-delay="350" data-dur="900">${money(r.total)}</span></div>
@@ -704,6 +713,7 @@ S.confirm = {
           <span class="grow col">${pv ? `<span class="small muted">Tiền về tài khoản của bạn</span><b style="font-size:14px">${esc(pv.bank_name)} · ${esc(pv.account_masked)}</b>` : `<b style="font-size:14px;color:var(--red-t)">Chưa có tài khoản nhận tiền</b><span class="small muted">Thêm một tài khoản để bạn bè chuyển vào</span>`}</span>
           <button class="btn xs" data-act="payee">${pv ? 'Đổi' : 'Thêm'}</button>
         </div>
+        ${bill.status === 'needs_clarification' && (bill.questions || []).length ? `<div style="margin-top:12px">${bubble(`<b>AI còn chưa chắc:</b><br>${bill.questions.map(esc).join('<br>')}<br>Món chưa rõ đang chia đều cho cả nhóm. Muốn sửa thì quay lại bước nói cách chia.`, 'warn')}</div>` : ''}
         ${r.warnings && r.warnings.length ? `<div style="margin-top:12px">${bubble(r.warnings.map(esc).join('<br>'), 'warn')}</div>` : ''}
       </div>
       <div class="actbar" style="background:var(--mint)"><button class="btn blue full shine" data-act="send" ${pv && others.length ? '' : 'disabled'}>${ico('share', 20, 2.5)}Gửi link cho ${others.length} người</button></div>

@@ -353,8 +353,9 @@ def send_requests(bill_id: str, user: dict = Depends(current_user)):
     bill = _get_bill(bill_id, user)
     if bill["status"] == "requested":
         return bill
-    if bill["status"] != "ready":
-        raise HTTPException(409, "Cần tính tiền xong và trả lời hết câu hỏi của AI trước khi gửi yêu cầu")
+    # AI còn câu hỏi vẫn gửi được: món chưa rõ đã chia đều cho cả nhóm, người tạo kèo thấy cảnh báo ở bước chốt
+    if bill["status"] not in ("ready", "needs_clarification") or not bill.get("result"):
+        raise HTTPException(409, "Cần chia tiền xong trước khi gửi yêu cầu")
     if not (bill.get("result") or {}).get("total"):
         raise HTTPException(409, "Kèo chưa có món nào để chia")
     payee = bill.get("payee") or _default_payee(bill["owner"])
@@ -524,6 +525,21 @@ def pay_info(token: str):
         "detail": detail,
         "reminders": [{"at": x["at"], "tone": x["tone"], "text": x["text"]} for x in req.get("reminders", [])],
     }
+
+
+@app.get("/api/pay/{token}/board")
+def pay_board(token: str):
+    """Cả kèo nhìn từ phía người được chia: ai trả rồi, ai chưa, bục "Ai trả nhanh nhất?". Không có nhắc nợ.
+    Ai cầm link trả tiền của kèo thì xem được, kể cả khách chưa có tài khoản."""
+    found = store.find_by_token(token)
+    if not found:
+        raise HTTPException(404, "Link không hợp lệ")
+    bill, req = found
+    t = home.tracking_data(bill)
+    for o in t["owing"]:  # phần nhắc nợ chỉ người tạo kèo thấy
+        for k in ("username", "reminders", "can_remind"):
+            o.pop(k, None)
+    return {**t, "me": req["member"], "group": bill["group"]["name"]}
 
 
 @app.get("/api/pay/{token}/qr.png")

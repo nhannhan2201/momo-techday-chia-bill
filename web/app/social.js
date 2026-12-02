@@ -33,9 +33,9 @@ S.groups = {
       <header class="top"><h1 style="font-size:30px">Bạn bè và nhóm</h1><button class="iconbtn sh" style="margin-left:auto" data-act="myQr" aria-label="Mã QR kết bạn của tôi">${ico('qr', 20, 2.3)}</button></header>
       <div class="pad stack">
         <div class="card yellow" style="position:relative;padding:14px">
-          ${mascot('do', 'position:absolute;right:-6px;top:-30px;width:70px;transform:rotate(8deg)', { fx: false })}
+          ${mascot('do', 'position:absolute;right:2px;top:-14px;width:64px;transform:rotate(8deg)', { fx: false })}
           <b class="d" style="font-size:22px">Kết bạn mới</b>
-          <div class="small" style="color:var(--on-y);font-weight:600;margin:2px 0 10px">Nhập số điện thoại hoặc tên đăng nhập để tìm bạn trên AI bao?</div>
+          <div class="small" style="color:var(--on-y);font-weight:600;margin:2px 0 10px;padding-right:56px">Nhập số điện thoại hoặc tên đăng nhập để tìm bạn trên AI bao?</div>
           <form class="row" style="gap:8px" onsubmit="return false">
             <input class="input grow" id="fq" type="search" inputmode="search" enterkeyhint="search" placeholder="0912 345 678" aria-label="Số điện thoại hoặc tên đăng nhập của bạn bè" value="${esc(st.fq || '')}">
             <button class="btn sm blue" data-act="find" style="height:48px">Tìm</button>
@@ -169,8 +169,8 @@ S.group = {
       <div class="pad stack" style="margin-top:16px">
         <div class="row" style="gap:8px;align-items:stretch">
           <div class="card flat col grow center" style="padding:8px"><span class="small muted">Tháng ${+latest.slice(5)}</span><span class="money" style="font-size:22px"><span data-count="${inMonth.length}" data-fmt="int">${inMonth.length}</span> kèo</span></div>
-          <div class="card flat col grow center" style="padding:8px"><span class="small muted">Tổng chi</span><span class="money" style="font-size:18px" data-count="${spent}">${money(spent)}</span></div>
-          <div class="card flat col grow center" style="padding:8px"><span class="small muted">Đang chờ thu</span><span class="money" style="font-size:18px;color:var(--red-t)" data-count="${recv}">${money(recv)}</span></div>
+          <div class="card flat col grow center" style="padding:8px"><span class="small muted">Tổng chi</span><span class="money" style="font-size:clamp(14px,4.2vw,18px);white-space:nowrap" data-count="${spent}">${money(spent)}</span></div>
+          <div class="card flat col grow center" style="padding:8px"><span class="small muted">Đang chờ thu</span><span class="money" style="font-size:clamp(14px,4.2vw,18px);white-space:nowrap;color:var(--red-t)" data-count="${recv}">${money(recv)}</span></div>
         </div>
         <div class="row" style="gap:10px"><a class="btn yellow grow sm shine" href="#/keo/moi/chup?nhom=${g.id}" data-act="newHere">${ico('camera', 18, 2.3)}Chia kèo mới</a><button class="btn grow sm" data-act="remindAll">${ico('bell', 18, 2.3)}Nhắc cả nhóm</button></div>
         ${bubble('Đi lại quán cũ? Bấm <b>Làm lại kèo này</b> để dùng lại người và cách chia, khỏi chụp bill luôn!')}
@@ -193,7 +193,7 @@ S.group = {
     newHere: () => { App.draft = null; go(`#/keo/moi/chup?nhom=${App.data.g.id}`); },
     openBill: async (el) => {
       if (el.dataset.owner) return go(`#/keo/${el.dataset.id}/${ownerStep(el.dataset.st)}`);
-      if (el.dataset.tok) location.href = '/pay/' + el.dataset.tok;
+      if (el.dataset.tok) location.href = `/pay/${el.dataset.tok}?xem=keo`; // người được chia: xem cả kèo, dòng của mình có nút Trả ngay
     },
     repeat: async (el) => {
       busy(true, 'Đang làm lại kèo...', 'Dùng lại người, món và cách chia cũ', 'tang2');
@@ -271,7 +271,7 @@ S.me = {
             <span class="tile" style="width:40px;height:40px;background:${x.bank_name.includes('MoMo') ? 'var(--pink)' : 'var(--lblue)'}">${ico('wallet', 20, 2.3)}</span>
             <span class="grow col"><b style="font-size:14px">${esc(x.bank_name)} · ${esc(x.account_masked)}</b><span class="small muted nowrap">${esc(x.account_name || x.label)}</span></span>
             ${x.is_default ? '<span class="chip big Y">Mặc định</span>' : `<button class="btn xs" data-act="def" data-id="${x.id}">Đặt mặc định</button>`}</div>`).join('') || '<div class="empty">Chưa có tài khoản nào</div>'}
-          <button class="btn sm full" style="border-style:dashed;box-shadow:none;margin:6px 0 10px" data-act="addPayee">${ico('qr', 18, 2.3)}Thêm tài khoản bằng mã QR nhận tiền</button>
+          <button class="btn sm full" style="border-style:dashed;box-shadow:none;margin:6px 0 10px" data-act="addPayee">${ico('qr', 18, 2.3)}Thêm tài khoản bằng mã QR</button>
         </div>
         <div class="sec-title"><h2>Cài đặt chia bill</h2></div>
         <div class="card flat" style="padding:4px 14px">
