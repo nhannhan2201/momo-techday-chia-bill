@@ -8,3 +8,4 @@ __pycache__/
 qr_out/
 data/*.zip
 .claude/
+data/bills/private/

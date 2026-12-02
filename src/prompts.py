@@ -5,7 +5,8 @@ Chỉ trả về MỘT đối tượng JSON, không giải thích, không dùng 
 
 Khuôn JSON:
 {
-  "items": [{"name": "tên món", "qty": 1, "total": 120000, "confidence": 0.95}],
+  "items": [{"name": "tên món", "qty": 1, "total": 120000, "confidence": 0.95},
+            {"name": "món tính theo ký", "qty": 1.25, "total": 937500, "confidence": 0.9}],
   "vat": 0,
   "service_fee": 0,
   "discount": 0,
@@ -16,11 +17,24 @@ Khuôn JSON:
 Quy tắc:
 - "store": tên quán/nhà hàng in trên đầu hóa đơn (ngắn gọn, giữ dấu tiếng Việt). Không thấy thì để null.
 - Mọi số tiền là số nguyên đồng, không có dấu chấm, phẩy hay chữ "đ" (120.000đ -> 120000).
+- "qty" là số lượng in trên dòng đó. Món tính theo ký có thể là số lẻ: ghi đúng như in, dùng dấu chấm thập phân
+  ("0,5" -> 0.5, "1,25" -> 1.25). Không làm tròn.
 - "total" của mỗi món là thành tiền của dòng đó (đã nhân số lượng).
-- "vat", "service_fee" là số tiền (không phải phần trăm). Không có thì để 0.
-- "discount" là số dương, là tổng giảm giá, không có thì để 0.
-- Ngoài "items", "total" của hóa đơn là số tiền khách phải trả in trên hóa đơn; không thấy thì để null.
-- Giữ nguyên tên món như in trên hóa đơn. Không bịa món không có.
+- "vat", "service_fee" là số tiền (không phải phần trăm) được CỘNG thêm vào tiền món. Không có thì để 0.
+  Hóa đơn ghi giá đã gồm VAT ("đã bao gồm VAT", "trong đó thuế GTGT") thì "vat" = 0.
+- "discount" là số dương: CỘNG TẤT CẢ các khoản được trừ khỏi tiền khách phải trả. Gồm: khuyến mại, chiết khấu,
+  voucher, giảm giá thành viên; giảm thuế ("Đã được giảm 12.300 đồng theo NQ..." là được giảm 12300);
+  "bớt tiền lẻ", "làm tròn" xuống, "tiền lẻ bớt cho khách". Không có khoản nào thì để 0.
+- "total" của hóa đơn là số tiền khách THỰC SỰ trả cho quán, sau mọi khoản giảm kể cả bớt tiền lẻ.
+  Ví dụ "Tổng thanh toán 1.231.500" rồi "Bớt tiền lẻ 1.500" thì total = 1230000. Không thấy thì để null.
+- KHÔNG phải giảm giá: tiền khách đưa, tiền thối lại / tiền thừa trả khách, dòng ghi cách trả (tiền mặt, chuyển khoản, thẻ).
+- Tự kiểm tra trước khi trả lời: tổng "total" các món + "vat" + "service_fee" - "discount" phải bằng "total" của hóa đơn.
+  Nếu không bằng, đọc lại các dòng nằm dưới danh sách món để tìm khoản phí hoặc khoản giảm bị sót, hoặc khoản bị tính hai lần
+  (một khoản giảm đã nằm trong dòng khuyến mại thì không cộng lại lần nữa).
+- Giữ nguyên tên món như in trên hóa đơn, nhưng bỏ số thứ tự, mã thuế ("VAT08", "VAT10") và mã vạch in dính vào tên.
+  Không bịa món không có.
+- Siêu thị (Emart, Co.op, Bách Hóa Xanh...) thường in giá ĐÃ GỒM VAT, rồi ghi thêm "Số tiền hạng mục đánh thuế",
+  "Thuế giá trị gia tăng", "Tổng số thuế" để báo trong tổng có bao nhiêu thuế. Khi đó "vat" = 0.
 - "confidence" là số từ 0 đến 1: bạn chắc chắn đến đâu về dòng đó (tên, số lượng, thành tiền).
   Chữ mờ, bị che, khó đọc, hoặc số liệu không khớp nhau thì cho dưới 0.7. Đọc rõ ràng thì 0.9 trở lên.
 """

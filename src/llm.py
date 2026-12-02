@@ -76,7 +76,12 @@ def ocr_receipt(image_paths: str | list[str]) -> Receipt:
         {"role": "system", "content": prompts.OCR_SYSTEM},
         {"role": "user", "content": parts},
     ]
-    return _chat_json("read_receipt", config.OCR_MODEL, messages, {"images": paths}, Receipt)
+    receipt = _chat_json("read_receipt", config.OCR_MODEL, messages, {"images": paths}, Receipt)
+    fixed, note = rules.reconcile_receipt(receipt)  # luật sau AI: lấy tổng in trên bill làm gốc
+    if note:
+        _log("reconcile_receipt", "rules", {"images": paths}, out={"note": note, "vat": fixed.vat,
+                                                                    "service_fee": fixed.service_fee}, started=time.time())
+    return fixed
 
 
 def asr_provider() -> str:

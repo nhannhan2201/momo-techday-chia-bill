@@ -88,6 +88,32 @@ def check_plan(plan: SplitPlan, utterance: str, receipt: Receipt, members: list[
     return plan
 
 
+_TAX_CODE = re.compile(r"^\s*(?:\(?\d{1,3}[.)]\s*)?(?:VAT|GTGT|TAX)\s*\d{0,2}%?\s*[-:.]?\s+", re.I)
+_BARCODE = re.compile(r"\s*\b\d{8,14}\b\s*")
+
+
+def clean_item_name(name: str) -> str:
+    """Bỏ mã thuế, số thứ tự, mã vạch siêu thị in dính vào tên ("01) VAT08 CÂY LAU NHÀ 8938507049951" -> "CÂY LAU NHÀ")."""
+    out = _BARCODE.sub(" ", _TAX_CODE.sub("", name)).strip()
+    return " ".join(out.split()) or name
+
+
+def reconcile_receipt(receipt: Receipt) -> tuple[Receipt, str | None]:
+    """Lấy TỔNG IN trên bill làm gốc. AI hay cộng dư VAT hoặc phí mà bill đã gồm sẵn trong giá
+    ("Thuế GTGT 38.925" chỉ là dòng ghi chú bên trong tổng). Nếu cộng vào thì lệch tổng in, còn bỏ ra thì khớp đúng
+    tổng in, thì bỏ ra. Lệch kiểu khác thì để nguyên: màn kiểm tra món hiện cảnh báo cho người dùng chọn."""
+    r = receipt.model_copy(update={"items": [it.model_copy(update={"name": clean_item_name(it.name)}) for it in receipt.items]})
+    if r.total is None or not r.items:
+        return r, None
+    items = sum(it.total for it in r.items)
+    if items + r.vat + r.service_fee - r.discount == r.total:
+        return r, None
+    for vat, fee, what in ((0, r.service_fee, "VAT"), (r.vat, 0, "phí phục vụ"), (0, 0, "VAT và phí phục vụ")):
+        if (vat, fee) != (r.vat, r.service_fee) and items + vat + fee - r.discount == r.total:
+            return r.model_copy(update={"vat": vat, "service_fee": fee}), f"{what} đã gồm trong giá, không cộng thêm"
+    return r, None
+
+
 _BAD = re.compile(r"[<>{}\[\]\\]")
 
 
