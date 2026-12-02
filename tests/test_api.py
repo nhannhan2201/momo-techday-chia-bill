@@ -18,9 +18,9 @@ def app_(tmp_path, monkeypatch):
     monkeypatch.setenv("BILLS_DB", str(tmp_path / "bills.db"))
     monkeypatch.chdir(tmp_path)  # thư mục uploads nằm trong tmp
     monkeypatch.setattr(llm, "ocr_receipt", lambda path: RECEIPT)
-    monkeypatch.setattr(llm, "transcribe", lambda path, members=None: "chia đều")
+    monkeypatch.setattr(llm, "transcribe", lambda path, members=None, **kw: "chia đều")
     # mặc định model hiểu câu chia trả về "chia đều"; test nào cần cách chia khác thì tự thay
-    monkeypatch.setattr(llm, "parse_split", lambda u, r, m: SplitPlan())
+    monkeypatch.setattr(llm, "parse_split", lambda u, r, m, **kw: SplitPlan())
     from app.main import app
 
     return app
@@ -63,14 +63,14 @@ def test_full_flow_with_questions_then_request(world, monkeypatch):
     assert bill["group"] == {"id": gid, "name": "Đi ăn"}
 
     # Model 2 hỏi lại -> chưa được gửi yêu cầu
-    monkeypatch.setattr(llm, "parse_split", lambda u, r, m: SplitPlan(questions=["Bia ai uống?"]))
+    monkeypatch.setattr(llm, "parse_split", lambda u, r, m, **kw: SplitPlan(questions=["Bia ai uống?"]))
     b = chi.post(f"/api/bills/{bill['id']}/split", json={}).json()
     assert b["status"] == "needs_clarification"
     assert chi.post(f"/api/bills/{bill['id']}/request").status_code == 409
 
     # người dùng sửa câu, Model 2 hiểu: bia chỉ An với Bình
     monkeypatch.setattr(
-        llm, "parse_split", lambda u, r, m: SplitPlan(assignments=[Assignment(index=1, participants=["An", "Bình"])])
+        llm, "parse_split", lambda u, r, m, **kw: SplitPlan(assignments=[Assignment(index=1, participants=["An", "Bình"])])
     )
     b = chi.post(f"/api/bills/{bill['id']}/split", json={"utterance": "bia An với Bình"}).json()
     assert b["status"] == "ready"
@@ -227,7 +227,7 @@ def test_split_returns_per_person_details(world, monkeypatch):
     chi, gid = world["chi"], world["gid"]
     bill = _create(chi, gid).json()
     monkeypatch.setattr(
-        llm, "parse_split", lambda u, r, m: SplitPlan(assignments=[Assignment(index=1, participants=["An"])])
+        llm, "parse_split", lambda u, r, m, **kw: SplitPlan(assignments=[Assignment(index=1, participants=["An"])])
     )
     b = chi.post(f"/api/bills/{bill['id']}/split", json={}).json()
     d = b["result"]["details"]["An"]
