@@ -149,7 +149,7 @@ textarea.input { height: auto; min-height: 84px; padding: 10px 14px; line-height
 .brand span { font-family: var(--display); font-size: 24px; font-weight: 800; line-height: 1; }
 .brand b { color: var(--navy); font-weight: 800; }
 .ticket { position: relative; margin: -46px 20px 0; background: var(--navy); color: #fff; border: 3px solid var(--ink); border-radius: 22px; box-shadow: 0 5px 0 var(--ink); padding: 12px 16px; }
-/* thẻ tiền trang chủ: hai nửa Được trả | Phải trả, đường răng cưa có hai khuyết như vé, bấm Chi tiết bung ra tại chỗ */
+/* thẻ tiền trang chủ: hai nửa Chờ thu | Phải trả, đường răng cưa có hai khuyết như vé, bấm Chi tiết bung ra tại chỗ */
 .dhalves { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .dhalf { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; margin: 0; padding: 4px 2px 6px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .dhalf + .dhalf { padding-left: 16px; border-left: 2px solid rgba(255, 255, 255, .16); border-radius: 0; }

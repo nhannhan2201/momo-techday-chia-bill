@@ -65,7 +65,7 @@ function recentRow(k) {
     <span class="col" style="align-items:flex-end;gap:2px"><span class="money" style="font-size:15px">${k.total != null ? money(k.total) : '—'}</span>${k.me_state ? meChip(k.me_state) : `<span class="chip">${esc(k.status.label)}</span>`}</span>
   </a>`;
 }
-// ---------- thẻ tiền trên trang chủ: Được trả | Phải trả ----------
+// ---------- thẻ tiền trên trang chủ: Chờ thu | Phải trả ----------
 // Bấm "Chi tiết" (hay bấm vào một nửa) là thẻ bung ra ngay tại chỗ, xem cả hai danh sách. Hai danh sách tải sẵn cùng
 // trang chủ nên lúc bấm không đổi màn, không tải lại, không cuộn nhảy (bản cũ mở màn phủ riêng nên bị giật).
 const fitMoney = (n) => `min(30px, calc((min(100vw, 430px) - 100px) / ${(money(n).length * 1.1).toFixed(1)}))`;
@@ -91,7 +91,7 @@ function payList(list) {
 }
 function debtsBody(d) {
   const rcv = d.recv || [], pay = d.pay || [];
-  return `<section class="dsec" id="sec-thu"><div class="dsec-h"><span>${ico('adown', 15, 3)}Được trả · ${rcv.length} kèo</span><b class="money">${money(rcv.reduce((s, k) => s + k.remaining, 0))}</b></div>${recvList(rcv)}</section>
+  return `<section class="dsec" id="sec-thu"><div class="dsec-h"><span>${ico('adown', 15, 3)}Chờ thu · ${rcv.length} kèo</span><b class="money">${money(rcv.reduce((s, k) => s + k.remaining, 0))}</b></div>${recvList(rcv)}</section>
     <section class="dsec" id="sec-tra"><div class="dsec-h"><span>${ico('aup', 15, 3)}Phải trả · ${pay.length} kèo</span><b class="money">${money(pay.reduce((s, k) => s + k.missing, 0))}</b></div>${payList(pay)}</section>`;
 }
 function debtsCard(d, st) {
@@ -100,15 +100,15 @@ function debtsCard(d, st) {
   const chip = sum ? `<span class="chip big ${py.bills ? 'p' : 'Y'} dchip">${sum}</span>` : `<span class="chip big Y dchip">${ico('check', 14, 3.2)} Sạch nợ</span>`;
   return `<div class="ticket debts ${open ? 'open' : ''}" id="debts">
       <div class="dhalves">
-        <button class="dhalf" data-act="debts" data-sec="thu" aria-expanded="${open}" aria-controls="debtsBody" aria-label="Được trả ${money(rc.amount)}. Xem ai đang nợ bạn">
-          <span class="dlab">${ico('adown', 15, 3)}Được trả</span>
+        <button class="dhalf" data-act="debts" data-sec="thu" aria-expanded="${open}" aria-controls="debtsBody" aria-label="Chờ thu ${money(rc.amount)}. Xem ai đang nợ bạn">
+          <span class="dlab">${ico('adown', 15, 3)}Chờ thu</span>
           <span class="money dval" style="font-size:${fitMoney(rc.amount)}" data-count="${rc.amount}">${money(rc.amount)}</span></button>
         <button class="dhalf" data-act="debts" data-sec="tra" aria-expanded="${open}" aria-controls="debtsBody" aria-label="Phải trả ${money(py.amount)}. Xem bạn đang nợ ai">
           <span class="dlab">${ico('aup', 15, 3)}Phải trả</span>
           <span class="money dval" style="font-size:${fitMoney(py.amount)}" data-count="${py.amount}" data-delay="260">${money(py.amount)}</span></button>
       </div>
       <div class="dfoot">${chip}<button class="dmore" data-act="debts" aria-expanded="${open}" aria-controls="debtsBody"><span>${open ? 'Thu gọn' : 'Chi tiết'}</span>${ico('down', 16, 3)}</button></div>
-      <div class="ddet" id="debtsBody" role="region" aria-label="Chi tiết tiền được trả và phải trả"><div><div class="ddet-in">${debtsBody(d)}</div></div></div>
+      <div class="ddet" id="debtsBody" role="region" aria-label="Chi tiết tiền chờ thu và phải trả"><div><div class="ddet-in">${debtsBody(d)}</div></div></div>
     </div>`;
 }
 // mở/đóng thẻ tại chỗ: chỉ đổi lớp CSS (không vẽ lại cả màn) để thẻ trượt mở mượt
@@ -121,7 +121,7 @@ function setDebts(open) {
   if (lbl) lbl.textContent = open ? 'Thu gọn' : 'Chi tiết';
   App.st.debts = open;
 }
-// cuộn tới mục được trả / phải trả khi nó còn nằm thấp dưới màn hình (đợi thẻ bung xong mới cuộn)
+// cuộn tới mục chờ thu / phải trả khi nó còn nằm thấp dưới màn hình (đợi thẻ bung xong mới cuộn)
 function toDebtSec(sec, wait) {
   setTimeout(() => {
     const el = $('#sec-' + sec);
