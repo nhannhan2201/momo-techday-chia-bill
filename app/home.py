@@ -88,6 +88,32 @@ def _bill_status(bill: dict) -> dict:
     return {"code": "collecting", "label": f"Chờ {waiting} người", "waiting": waiting}
 
 
+def viewer_state(bill: dict, me: str, now: datetime | None = None) -> dict:
+    """Trạng thái kèo nhìn từ phía mình, cho chip ở danh sách kèo (lịch sử nhóm, kèo gần đây).
+    Mình trả quán: "Thu đủ rồi" / "Cần nhắc N người" (có người trễ từ 1 ngày) / "Chờ thu X".
+    Mình được chia: "Bạn nợ X" / "Bạn đã trả". `tone`: màu chip (g xanh, y vàng, r đỏ)."""
+    if bill["status"] != "requested":
+        return {**_bill_status(bill), "tone": "r" if bill["status"] == "needs_clarification" else ""}
+    now = now or _now()
+    reqs = bill.get("requests", [])
+    if bill.get("owner") == me:
+        owing = [r for r in reqs if _owed(r) > 0]
+        if not owing:
+            return {"code": "settled", "label": "Thu đủ rồi", "tone": "g", "missing": 0, "late": 0}
+        missing = sum(_owed(r) for r in owing)
+        late = sum(1 for r in owing if (st := request_state(r, now))["code"] in ("not_opened", "opened") and st["days"] >= 1)
+        if late:
+            return {"code": "remind", "label": f"Cần nhắc {late} người", "tone": "r", "missing": missing, "late": late}
+        return {"code": "collecting", "label": f"Chờ thu {notifications.money(missing)}", "tone": "y", "missing": missing, "late": 0}
+    mine = next((r for r in reqs if r.get("username") == me), None)
+    if mine is None:
+        return {**_bill_status(bill), "tone": ""}
+    owed = _owed(mine)
+    if owed:
+        return {"code": "owe", "label": f"Bạn nợ {notifications.money(owed)}", "tone": "r", "missing": owed}
+    return {"code": "paid", "label": "Bạn đã trả", "tone": "g", "missing": 0}
+
+
 def _get_owned(bill_id: str, user: dict) -> dict:
     bill = store.load(bill_id)
     if not bill:
@@ -144,7 +170,7 @@ def home(user: dict = Depends(current_user)):
             {
                 "bill_id": b["id"], "title": title_of(b), "created": b["created"],
                 "total": (b.get("result") or {}).get("total"), "is_owner": b.get("owner") == me,
-                "status": _bill_status(b),
+                "status": _bill_status(b), "me_state": viewer_state(b, me),
             }
             for b in mine[:3]
         ],

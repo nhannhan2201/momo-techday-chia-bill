@@ -435,7 +435,9 @@ def group_bills(group_id: str, user: dict = Depends(current_user)):
                 "total_count": len(reqs),
                 "remaining": to_collect - got,
                 "progress": round(got * 100 / to_collect) if to_collect else 0,
-                "mine": {"amount": mine["amount"], "status": mine["status"], "token": mine["token"]} if mine else None,
+                "mine": {"amount": mine["amount"], "status": mine["status"], "token": mine["token"],
+                         "missing": max(0, mine["amount"] - reconcile.received_total(mine))} if mine else None,
+                "me_state": home.viewer_state(b, user["username"]),
             }
         )
     return sorted(out, key=lambda x: x["created"], reverse=True)

@@ -57,13 +57,12 @@ const CONFETTI = `<svg class="pop-svg" width="100" height="62" viewBox="0 0 100 
   <path d="M92 60L64 38Q70 24 84 26Z" fill="none" stroke="#13203F" stroke-width="2.5" stroke-linejoin="round"/></g>
 </svg>`;
 function recentRow(k) {
-  const chip = k.status.code === 'collecting' ? 'y' : k.status.code === 'settled' ? 'g' : '';
   const tint = ['#FFC530', '#9CC8FF', '#FFB3C7', '#A8E6C9', '#FFD9A8'][Math.abs([...k.title].reduce((h, c) => h + c.charCodeAt(0), 0)) % 5];
   const abbr = k.title.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
   return `<a href="#" data-act="openKeo" data-id="${k.bill_id}" data-owner="${k.is_owner ? 1 : ''}" data-st="${k.status.code}" class="row" style="padding:9px 0;border-top:2px dashed var(--line);color:inherit;text-decoration:none">
     <span class="tile" style="width:34px;height:34px;border-radius:10px;border-width:2px;font-size:13px;background:${tint}">${esc(abbr)}</span>
     <span class="grow col"><b style="font-size:14px">${esc(k.title)}</b><span class="small muted nowrap">${dm(k.created)} · ${k.is_owner ? 'Bạn trả quán' : 'Bạn được chia'}</span></span>
-    <span class="col" style="align-items:flex-end;gap:2px"><span class="money" style="font-size:15px">${k.total != null ? money(k.total) : '—'}</span><span class="chip ${chip}">${esc(k.status.label)}</span></span>
+    <span class="col" style="align-items:flex-end;gap:2px"><span class="money" style="font-size:15px">${k.total != null ? money(k.total) : '—'}</span>${k.me_state ? meChip(k.me_state) : `<span class="chip">${esc(k.status.label)}</span>`}</span>
   </a>`;
 }
 function homeView(d, overlay = '') {
