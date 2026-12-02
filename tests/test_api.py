@@ -62,11 +62,10 @@ def test_full_flow_with_questions_then_request(world, monkeypatch):
     assert bill["members"] == ["An", "Bình", "Chi"] and bill["payer"] == "Chi" and bill["owner"] == "chi"
     assert bill["group"] == {"id": gid, "name": "Đi ăn"}
 
-    # Model 2 hỏi lại -> chưa được gửi yêu cầu
+    # Model 2 hỏi lại: vẫn có kết quả (món chưa rõ chia đều), người dùng chọn nói lại cho rõ
     monkeypatch.setattr(llm, "parse_split", lambda u, r, m, **kw: SplitPlan(questions=["Bia ai uống?"]))
     b = chi.post(f"/api/bills/{bill['id']}/split", json={}).json()
-    assert b["status"] == "needs_clarification"
-    assert chi.post(f"/api/bills/{bill['id']}/request").status_code == 409
+    assert b["status"] == "needs_clarification" and b["result"]["total"] == 600000
 
     # người dùng sửa câu, Model 2 hiểu: bia chỉ An với Bình
     monkeypatch.setattr(
@@ -233,3 +232,123 @@ def test_split_returns_per_person_details(world, monkeypatch):
     d = b["result"]["details"]["An"]
     assert d["subtotal"] + d["extras"] == b["result"]["per_person"]["An"]
     assert any(l["name"] == "Bia" and (l["share_num"], l["share_den"]) == (1, 1) for l in d["lines"])
+
+
+def test_request_allowed_when_ai_still_has_questions(world, monkeypatch):
+    """Chốt sổ bấm được trong mọi trường hợp: AI còn câu hỏi thì món chưa rõ chia đều, vẫn gửi link được."""
+    chi = world["chi"]
+    bill = _create(chi, world["gid"]).json()
+    monkeypatch.setattr(llm, "parse_split", lambda u, r, m, **kw: SplitPlan(questions=["Bia ai uống?"]))
+    b = chi.post(f"/api/bills/{bill['id']}/split", json={}).json()
+    assert b["status"] == "needs_clarification"
+    b = chi.post(f"/api/bills/{bill['id']}/request").json()
+    assert b["status"] == "requested"
+    assert sum(r["amount"] for r in b["requests"]) + b["result"]["per_person"]["Chi"] == b["result"]["total"] == 600000
+
+
+def test_draft_without_split_cannot_be_requested(world):
+    chi = world["chi"]
+    bill = _create(chi, world["gid"]).json()
+    assert chi.post(f"/api/bills/{bill['id']}/request").status_code == 409
+
+
+def test_pay_board_shows_whole_bill_without_reminders(world):
+    """Người được chia xem cả kèo bằng link trả tiền: ai trả rồi ai chưa, không có phần nhắc nợ. Khách không cần đăng nhập."""
+    chi = world["chi"]
+    bill = _create(chi, world["gid"]).json()
+    chi.post(f"/api/bills/{bill['id']}/split", json={})
+    b = chi.post(f"/api/bills/{bill['id']}/request").json()
+    req = b["requests"][0]
+    guest = TestClient(world["app"])  # khách mở link, chưa đăng nhập
+    board = guest.get(f"/api/pay/{req['token']}/board").json()
+    assert board["me"] == req["member"] and board["payer"] == "Chi" and board["group"] == "Đi ăn"
+    assert [(p["member"], p["paid"]) for p in board["people"]] == [("An", False), ("Bình", False)]
+    assert board["collected"] == 0 and board["remaining"] == sum(r["amount"] for r in b["requests"])
+    assert all(not ({"can_remind", "reminders", "username"} & set(o)) for o in board["owing"])
+    # người tạo kèo vẫn thấy đủ phần nhắc nợ
+    t = chi.get(f"/api/bills/{bill['id']}/tracking").json()
+    assert all("can_remind" in o for o in t["owing"])
+    assert guest.get("/api/pay/khongco/board").status_code == 404
+
+
+def test_group_history_shows_state_from_my_side(world, monkeypatch):
+    """Lịch sử kèo của nhóm nói rõ phía mình: kèo mình trả quán thì chờ thu bao nhiêu hay cần nhắc ai,
+    kèo mình được chia thì mình còn nợ bao nhiêu. Nhóm có cả hai thì app hiện cả hai."""
+    from datetime import datetime, timedelta
+
+    from app import home
+
+    chi, an, gid = world["chi"], world["an"], world["gid"]
+    b1 = _create(chi, gid).json()  # Chi trả quán
+    chi.post(f"/api/bills/{b1['id']}/split", json={})
+    b1 = chi.post(f"/api/bills/{b1['id']}/request").json()
+    b2 = _create(an, gid).json()  # An trả quán, Chi được chia
+    an.post(f"/api/bills/{b2['id']}/split", json={})
+    b2 = an.post(f"/api/bills/{b2['id']}/request").json()
+    chi_part = next(r for r in b2["requests"] if r["member"] == "Chi")
+
+    rows = {r["id"]: r for r in chi.get(f"/api/groups/{gid}/bills").json()}
+    s1, s2 = rows[b1["id"]]["me_state"], rows[b2["id"]]["me_state"]
+    owed1 = sum(r["amount"] for r in b1["requests"])
+    assert (s1["code"], s1["tone"], s1["missing"]) == ("collecting", "y", owed1)
+    assert s1["label"] == f"Chờ thu {owed1:,}đ".replace(",", ".")
+    assert (s2["code"], s2["tone"], s2["missing"]) == ("owe", "r", chi_part["amount"])
+    assert rows[b2["id"]]["mine"]["missing"] == chi_part["amount"]
+
+    # 2 ngày sau vẫn chưa ai mở link: kèo của Chi chuyển sang "Cần nhắc 2 người"
+    monkeypatch.setattr(home, "_now", lambda: datetime.now() + timedelta(days=2))
+    s1 = {r["id"]: r for r in chi.get(f"/api/groups/{gid}/bills").json()}[b1["id"]]["me_state"]
+    assert (s1["code"], s1["label"], s1["tone"]) == ("remind", "Cần nhắc 2 người", "r")
+
+    # An xác nhận đã nhận tiền của Chi: phía Chi thành "Bạn đã trả"; trang chủ cũng dùng cùng trạng thái
+    an.post(f"/api/bills/{b2['id']}/received", json={"member": "Chi"})
+    s2 = {r["id"]: r for r in chi.get(f"/api/groups/{gid}/bills").json()}[b2["id"]]["me_state"]
+    assert (s2["code"], s2["label"], s2["tone"]) == ("paid", "Bạn đã trả", "g")
+    recent = {k["bill_id"]: k for k in chi.get("/api/home").json()["recent"]}
+    assert recent[b2["id"]]["me_state"]["code"] == "paid" and recent[b1["id"]]["me_state"]["code"] == "remind"
+
+
+def test_owner_can_edit_who_pays_one_item(world, monkeypatch):
+    """Màn nói cách chia: bấm vào một món để tự chọn lại người trả (bỏ bớt, thêm, ai ăn gấp đôi).
+    Các món khác giữ như AI đã hiểu, tiền tính lại ngay, không gọi AI."""
+    chi, an, gid = world["chi"], world["an"], world["gid"]
+    draft = chi.post("/api/bills", files={"image": ("bill.jpg", io.BytesIO(b"fake"), "image/jpeg")}).json()
+    assert chi.put(f"/api/bills/{draft['id']}/items/0/share", json={"participants": ["Chi"]}).status_code == 409
+
+    bid = _create(chi, gid).json()["id"]
+    monkeypatch.setattr(
+        llm, "parse_split", lambda u, r, m, **kw: SplitPlan(assignments=[Assignment(index=1, participants=["An"])])
+    )
+    chi.post(f"/api/bills/{bid}/split", json={"utterance": "An bao bia"})
+    calls = []
+    monkeypatch.setattr(llm, "parse_split", lambda *a, **kw: calls.append(1) or SplitPlan())
+
+    # Lẩu (món 0): Bình không ăn, Chi ăn gấp đôi An; tên lạ bị bỏ qua
+    b = chi.put(f"/api/bills/{bid}/items/0/share", json={"participants": ["Chi", "An", "Lạ"], "weights": {"Chi": 2}}).json()
+    lau = {m: [l for l in d["lines"] if l["index"] == 0] for m, d in b["result"]["details"].items()}
+    assert lau["Bình"] == [] and lau["Chi"][0]["amount"] == 266667 and lau["An"][0]["amount"] == 133333
+    assert (lau["Chi"][0]["share_num"], lau["Chi"][0]["share_den"]) == (2, 3)
+    bia = [l for l in b["result"]["details"]["An"]["lines"] if l["index"] == 1]
+    assert bia[0]["amount"] == 200000  # Bia vẫn như AI hiểu: An trả cả
+    assert b["result"]["total"] == 600000 and b["edited"] == [0] and not calls
+    assert sum(b["result"]["per_person"].values()) == 600000
+
+    # chọn lại cả nhóm, mỗi người một phần: lưu như chia đều (không có số phần)
+    b = chi.put(f"/api/bills/{bid}/items/0/share", json={"participants": ["An", "Bình", "Chi"], "weights": {"An": 1}}).json()
+    a0 = next(a for a in b["plan"]["assignments"] if a["index"] == 0)
+    assert set(a0["participants"]) == {"An", "Bình", "Chi"} and a0["weights"] == {}
+    assert sum(1 for a in b["plan"]["assignments"] if a["index"] == 0) == 1
+
+    # sai: không chọn ai, món không có, số phần quá lớn, người không phải chủ kèo
+    assert chi.put(f"/api/bills/{bid}/items/0/share", json={"participants": []}).status_code == 400
+    assert chi.put(f"/api/bills/{bid}/items/0/share", json={"participants": ["Lạ"]}).status_code == 400
+    assert chi.put(f"/api/bills/{bid}/items/9/share", json={"participants": ["An"]}).status_code == 404
+    assert chi.put(f"/api/bills/{bid}/items/0/share", json={"participants": ["An"], "weights": {"An": 50}}).status_code == 400
+    assert an.put(f"/api/bills/{bid}/items/0/share", json={"participants": ["An"]}).status_code == 403
+
+    # nói lại cách chia: AI hiểu lại từ đầu, bỏ phần đã tự sửa
+    assert chi.post(f"/api/bills/{bid}/split", json={"utterance": "chia đều"}).json()["edited"] == []
+    # đã gửi link thì không sửa được nữa
+    chi.put(f"/api/bills/{bid}/items/0/share", json={"participants": ["Chi"]})
+    chi.post(f"/api/bills/{bid}/request")
+    assert chi.put(f"/api/bills/{bid}/items/0/share", json={"participants": ["An"]}).status_code == 409

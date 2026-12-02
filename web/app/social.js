@@ -21,21 +21,23 @@ S.groups = {
   },
   view: ({ fr, groups }, st) => {
     const month = new Date().toISOString().slice(0, 7);
+    // nhóm vừa có kèo mình chờ thu vừa có kèo mình đang nợ thì hiện cả hai
     const chip = (g) => {
       const recv = g.bills.filter((b) => b.is_owner).reduce((s, b) => s + (b.remaining || 0), 0);
-      const owe = g.bills.filter((b) => b.mine && b.mine.status !== 'received').reduce((s, b) => s + b.mine.amount, 0);
-      if (recv) return `<span class="chip y">Chờ thu ${money(recv)}</span>`;
-      if (owe) return `<span class="chip r">Bạn nợ ${money(owe)}</span>`;
-      return '<span class="chip g">Xong hết rồi</span>';
+      const owe = g.bills.filter((b) => b.mine).reduce((s, b) => s + (b.mine.missing != null ? b.mine.missing : b.mine.status === 'received' ? 0 : b.mine.amount), 0);
+      const out = [];
+      if (recv) out.push(`<span class="chip y">Chờ thu ${money(recv)}</span>`);
+      if (owe) out.push(`<span class="chip r">Bạn nợ ${money(owe)}</span>`);
+      return out.join('') || '<span class="chip g">Xong hết rồi</span>';
     };
     const common = (u) => groups.filter((g) => g.members.some((m) => m.username === u)).length;
     return `<div class="screen with-nav">
       <header class="top"><h1 style="font-size:30px">Bạn bè và nhóm</h1><button class="iconbtn sh" style="margin-left:auto" data-act="myQr" aria-label="Mã QR kết bạn của tôi">${ico('qr', 20, 2.3)}</button></header>
       <div class="pad stack">
         <div class="card yellow" style="position:relative;padding:14px">
-          ${mascot('do', 'position:absolute;right:-6px;top:-30px;width:70px;transform:rotate(8deg)', { fx: false })}
+          ${mascot('do', 'position:absolute;right:2px;top:-14px;width:64px;transform:rotate(8deg)', { fx: false })}
           <b class="d" style="font-size:22px">Kết bạn mới</b>
-          <div class="small" style="color:var(--on-y);font-weight:600;margin:2px 0 10px">Nhập số điện thoại hoặc tên đăng nhập để tìm bạn trên AI bao?</div>
+          <div class="small" style="color:var(--on-y);font-weight:600;margin:2px 0 10px;padding-right:56px">Nhập số điện thoại hoặc tên đăng nhập để tìm bạn trên AI bao?</div>
           <form class="row" style="gap:8px" onsubmit="return false">
             <input class="input grow" id="fq" type="search" inputmode="search" enterkeyhint="search" placeholder="0912 345 678" aria-label="Số điện thoại hoặc tên đăng nhập của bạn bè" value="${esc(st.fq || '')}">
             <button class="btn sm blue" data-act="find" style="height:48px">Tìm</button>
@@ -53,7 +55,7 @@ S.groups = {
         ${groups.length ? groups.map((g) => `<a class="card row" href="#/nhom/${g.id}" style="color:inherit;text-decoration:none;padding:10px 12px">
           <span class="tile" style="width:56px;height:56px;border-radius:16px;background:var(--yellow-l)"><img src="${stk(g.icon || 'lennao')}" alt=""></span>
           <span class="grow col"><b class="d" style="font-size:18px">${esc(g.name)}</b><span class="small muted">${g.members.length} người · ${g.bills.filter((b) => b.created.startsWith(month)).length} kèo tháng này</span>
-          <span style="margin-top:4px">${chip(g)}</span></span>${ico('right', 20, 3)}</a>`).join('') : '<div class="card flat empty">Chưa có nhóm nào. Lập nhóm để chia kèo cho nhanh!</div>'}
+          <span style="margin-top:4px;display:flex;flex-wrap:wrap;gap:4px 6px">${chip(g)}</span></span>${ico('right', 20, 3)}</a>`).join('') : '<div class="card flat empty">Chưa có nhóm nào. Lập nhóm để chia kèo cho nhanh!</div>'}
         <div class="sec-title"><h2>Bạn bè (${fr.friends.length})</h2></div>
         <div class="card flat" style="padding:4px 14px">${fr.friends.length ? fr.friends.map((u, i) => `<div class="row" style="padding:9px 0;${i ? 'border-top:2px dashed var(--line2)' : ''}">${av(u.display)}
           <span class="grow col"><b>${esc(u.display)}</b><span class="small muted">${esc(u.phone || '@' + u.username)} · ${common(u.username)} nhóm chung</span></span>
@@ -169,19 +171,19 @@ S.group = {
       <div class="pad stack" style="margin-top:16px">
         <div class="row" style="gap:8px;align-items:stretch">
           <div class="card flat col grow center" style="padding:8px"><span class="small muted">Tháng ${+latest.slice(5)}</span><span class="money" style="font-size:22px"><span data-count="${inMonth.length}" data-fmt="int">${inMonth.length}</span> kèo</span></div>
-          <div class="card flat col grow center" style="padding:8px"><span class="small muted">Tổng chi</span><span class="money" style="font-size:18px" data-count="${spent}">${money(spent)}</span></div>
-          <div class="card flat col grow center" style="padding:8px"><span class="small muted">Đang chờ thu</span><span class="money" style="font-size:18px;color:var(--red-t)" data-count="${recv}">${money(recv)}</span></div>
+          <div class="card flat col grow center" style="padding:8px"><span class="small muted">Tổng chi</span><span class="money" style="font-size:clamp(14px,4.2vw,18px);white-space:nowrap" data-count="${spent}">${money(spent)}</span></div>
+          <div class="card flat col grow center" style="padding:8px"><span class="small muted">Đang chờ thu</span><span class="money" style="font-size:clamp(14px,4.2vw,18px);white-space:nowrap;color:var(--red-t)" data-count="${recv}">${money(recv)}</span></div>
         </div>
         <div class="row" style="gap:10px"><a class="btn yellow grow sm shine" href="#/keo/moi/chup?nhom=${g.id}" data-act="newHere">${ico('camera', 18, 2.3)}Chia kèo mới</a><button class="btn grow sm" data-act="remindAll">${ico('bell', 18, 2.3)}Nhắc cả nhóm</button></div>
         ${bubble('Đi lại quán cũ? Bấm <b>Làm lại kèo này</b> để dùng lại người và cách chia, khỏi chụp bill luôn!')}
         <div class="sec-title"><h2>Các kèo của nhóm</h2>${bills.length > 4 && !st.all ? `<button class="linkbtn" data-act="more">Xem ${bills.length - 4} kèo cũ hơn</button>` : ''}</div>
-        ${list.length ? list.map((b) => `<div class="card" style="padding:10px 12px">
-          <div class="row" style="cursor:pointer" data-act="openBill" data-id="${b.id}" data-owner="${b.is_owner ? 1 : ''}" data-tok="${b.mine ? b.mine.token : ''}" data-st="${b.status}">
+        ${list.length ? list.map((b) => `<div class="card" style="padding:10px 12px;cursor:pointer" data-act="openBill" data-id="${b.id}" data-owner="${b.is_owner ? 1 : ''}" data-tok="${b.mine ? b.mine.token : ''}" data-st="${b.status}">
+          <div class="row">
             <span class="tile" style="width:40px;height:40px;background:var(--yellow-l);font-size:14px">${esc(b.title.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase())}</span>
             <span class="grow col"><b class="d" style="font-size:17px">${esc(b.title)}</b><span class="small muted">${dm(b.created)} · ${b.people_count} người · ${b.total != null ? money(b.total) : 'nháp'}</span></span>
-            ${stateChip(b.state)}
+            ${b.me_state ? meChip(b.me_state) : stateChip(b.state)}
           </div>
-          ${b.status === 'requested' ? `<div class="row" style="margin-top:8px"><div class="bar grow ${b.progress >= 100 ? 'ok' : ''}"><i style="width:${b.progress}%"></i></div><span class="small" style="font-weight:700">Đã trả ${b.paid_count}/${b.total_count}</span></div>` : ''}
+          ${b.status === 'requested' ? `<div class="row" style="margin-top:8px"><div class="bar grow ${b.progress >= 100 ? 'ok' : ''}"><i style="width:${b.progress}%"></i></div><span class="small" style="font-weight:700">Đã trả ${b.paid_count}/${b.total_count}${b.remaining ? ` · còn ${money(b.remaining)}` : ''}</span></div>` : ''}
           ${b.status === 'requested' ? `<button class="btn xs yellow" style="margin-top:8px" data-act="repeat" data-id="${b.id}">${ico('redo', 14, 3)} Làm lại kèo này</button>` : ''}
         </div>`).join('') : '<div class="card flat empty">Nhóm chưa có kèo nào</div>'}
       </div>
@@ -193,7 +195,7 @@ S.group = {
     newHere: () => { App.draft = null; go(`#/keo/moi/chup?nhom=${App.data.g.id}`); },
     openBill: async (el) => {
       if (el.dataset.owner) return go(`#/keo/${el.dataset.id}/${ownerStep(el.dataset.st)}`);
-      if (el.dataset.tok) location.href = '/pay/' + el.dataset.tok;
+      if (el.dataset.tok) location.href = `/pay/${el.dataset.tok}?xem=keo`; // người được chia: xem cả kèo, dòng của mình có nút Trả ngay
     },
     repeat: async (el) => {
       busy(true, 'Đang làm lại kèo...', 'Dùng lại người, món và cách chia cũ', 'tang2');
@@ -271,7 +273,7 @@ S.me = {
             <span class="tile" style="width:40px;height:40px;background:${x.bank_name.includes('MoMo') ? 'var(--pink)' : 'var(--lblue)'}">${ico('wallet', 20, 2.3)}</span>
             <span class="grow col"><b style="font-size:14px">${esc(x.bank_name)} · ${esc(x.account_masked)}</b><span class="small muted nowrap">${esc(x.account_name || x.label)}</span></span>
             ${x.is_default ? '<span class="chip big Y">Mặc định</span>' : `<button class="btn xs" data-act="def" data-id="${x.id}">Đặt mặc định</button>`}</div>`).join('') || '<div class="empty">Chưa có tài khoản nào</div>'}
-          <button class="btn sm full" style="border-style:dashed;box-shadow:none;margin:6px 0 10px" data-act="addPayee">${ico('qr', 18, 2.3)}Thêm tài khoản bằng mã QR nhận tiền</button>
+          <button class="btn sm full" style="border-style:dashed;box-shadow:none;margin:6px 0 10px" data-act="addPayee">${ico('qr', 18, 2.3)}Thêm tài khoản bằng mã QR</button>
         </div>
         <div class="sec-title"><h2>Cài đặt chia bill</h2></div>
         <div class="card flat" style="padding:4px 14px">
@@ -320,8 +322,8 @@ S.me = {
       <div class="small muted">Chỗ nào chưa chắc, AI sẽ hỏi lại thay vì đoán. Số tiền do máy tính tính, không do AI đoán.</div>
       <button class="btn yellow" data-act="close">Hiểu rồi</button>`),
     password: () => sheet(`<h2>Đổi mật khẩu</h2>
-      <label class="field">Mật khẩu hiện tại<input class="input" id="pw0" type="password" autocomplete="current-password"></label>
-      <label class="field">Mật khẩu mới (tối thiểu 6 ký tự)<input class="input" id="pw1" type="password" autocomplete="new-password"></label>
+      <label class="field">Mật khẩu hiện tại${pwInput('pw0', 'autocomplete="current-password"')}</label>
+      <label class="field">Mật khẩu mới (tối thiểu 6 ký tự)${pwInput('pw1', 'autocomplete="new-password"')}</label>
       <button class="btn yellow" data-act="save">Đổi mật khẩu</button>`, {
       save: async () => { await post('/api/auth/password', { old: $('#pw0').value, new: $('#pw1').value }); closeSheet(); toast('Đã đổi mật khẩu'); },
     }),

@@ -34,6 +34,8 @@ const I = {
   camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', check: '<path d="M5 12.5l4.5 4.5L19 7"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
   redo: '<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/>', pen: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>',
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  eyeoff: '<path d="M3 3l18 18"/><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2M6.6 6.6C3.9 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5-1.4"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
   bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>', flash: '<path d="M13 3L5 13h6l-1 8 8-10h-6z"/>',
   image: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/>',
@@ -120,12 +122,19 @@ function confirmSheet(title, text, okLabel = 'Đồng ý', danger = false) {
 }
 
 // ---------- mẩu giao diện dùng chung ----------
+// Bong bóng "Chia kèo mới" hiện vài giây rồi ẩn, chu kỳ 16 giây. Thanh dưới được vẽ lại mỗi lần đổi màn hay bấm nút,
+// nên tính pha theo đồng hồ chung để bong bóng không bật lại từ đầu mỗi lần vẽ.
+const TIP_CYCLE = 16000, TIP_T0 = Date.now() + 1200;
+function tipDelay() {
+  const t = Date.now() - TIP_T0;
+  return t < 0 ? -t : -(t % TIP_CYCLE);
+}
 function nav(on) {
   const it = (k, href, icon, label, sw = 2.3) => `<a href="${href}" class="${on === k ? 'on' : ''}">${ico(icon, 22, sw)}${label}</a>`;
   return `<nav class="nav" aria-label="Điều hướng chính">
     ${it('home', '#/', 'home', 'Trang chủ')}${it('group', '#/nhom', 'group', 'Nhóm')}<span aria-hidden="true"></span>
     ${it('recap', '#/tong-ket', 'chart', 'Tổng kết', 2.5)}${it('me', '#/toi', 'user', 'Tôi')}
-    <span class="fab-tip" aria-hidden="true">Chia kèo mới</span>
+    <span class="fab-tip" aria-hidden="true" style="animation-delay:${tipDelay()}ms,0s">Chia kèo mới</span>
     <a href="#/keo/moi/chup" class="fab" aria-label="Chia kèo mới" data-act="newKeo">${ico('camera', 28, 2.3)}</a>
   </nav>`;
 }
@@ -137,15 +146,16 @@ function topBar(title, back, step = '', extra = '') {
 }
 const bubble = (html, cls = '') => `<div class="bubble ${cls}"><img src="${A}img/logo.png" alt="Trợ lý AI bao?"><div>${html}</div></div>`;
 const zigzag = () => `<svg class="zigzag" viewBox="0 0 350 14" preserveAspectRatio="none" aria-hidden="true"><path d="M1.5 0V5L11 13L20.5 5L30 13L39.5 5L49 13L58.5 5L68 13L77.5 5L87 13L96.5 5L106 13L115.5 5L125 13L134.5 5L144 13L153.5 5L163 13L172.5 5L182 13L191.5 5L201 13L210.5 5L220 13L229.5 5L239 13L248.5 5L258 13L267.5 5L277 13L286.5 5L296 13L305.5 5L315 13L324.5 5L334 13L343.5 5L348.5 9V0Z" fill="#fff" stroke="#13203F" stroke-width="3" stroke-linejoin="round"/><rect x="3" y="0" width="344" height="3.5" fill="#fff"/></svg>`;
+// chip trạng thái kèo nhìn từ phía mình (server: home.viewer_state): "Cần nhắc 1 người", "Bạn nợ 51.000đ"...
+function meChip(s, extra = '') {
+  if (!s) return '';
+  return `<span class="chip ${s.tone || ''} ${extra}">${esc(s.label)}</span>`;
+}
 function stateChip(state) {
   if (!state) return '';
   const cls = { received: 'g', claimed_paid: 'y', agreed: 'y', not_opened: 'r', opened: state.days >= 1 ? 'r' : 'y', collecting: 'y', settled: 'g', draft: '', ready: 'b', needs_clarification: 'r' }[state.code] || '';
   return `<span class="chip ${cls}">${esc(state.label)}</span>`;
 }
-const fracText = (n, d) => {
-  const F = { '1/2': '½', '1/3': '⅓', '2/3': '⅔', '1/4': '¼', '3/4': '¾', '1/5': '⅕', '2/5': '⅖', '3/5': '⅗', '4/5': '⅘', '1/6': '⅙', '5/6': '⅚', '1/8': '⅛' };
-  return F[`${n}/${d}`] || `${n}/${d}`;
-};
 const shortName = (s) => { const t = String(s).replace(/\s*\(.*?\)\s*/g, ' ').trim(); return t.length > 16 ? t.slice(0, 15) + '…' : t; };
 
 // ---------- điều hướng ----------
@@ -220,6 +230,33 @@ async function route() {
   if (scr.enter) scr.enter(params);
 }
 const ENTER_CLS = ['in', 'ovl', 'e-fwd', 'e-back', 'e-tab', 'e-first'];
+// ---------- màu thanh trạng thái ----------
+// Android tô thanh trạng thái theo <meta name="theme-color">. Lấy đúng màu của phần đang nằm sát mép trên màn hình
+// (trang chủ vàng, tab Tôi xanh, theo dõi kèo xanh đậm, các màn nền kem...), cuộn trang thì đổi theo.
+// Lớp mờ nửa trong suốt (nền sau bảng trượt) bỏ qua, lấy màu thật bên dưới.
+function topColor() {
+  const x = Math.round(innerWidth / 2);
+  for (const el of document.elementsFromPoint(x, 2)) {
+    const m = getComputedStyle(el).backgroundColor.match(/rgba?\(([^)]+)\)/);
+    if (!m) continue;
+    const p = m[1].split(/[\s,/]+/).filter(Boolean).map(parseFloat);
+    if (p.length < 4 || p[3] >= 0.95) return `rgb(${Math.round(p[0])}, ${Math.round(p[1])}, ${Math.round(p[2])})`;
+  }
+  return null;
+}
+let themeRaf = 0;
+function syncTheme() {
+  if (themeRaf) return;
+  themeRaf = requestAnimationFrame(() => {
+    themeRaf = 0;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    const c = meta && topColor();
+    if (c && meta.content !== c) meta.content = c;
+  });
+}
+window.addEventListener('scroll', syncTheme, { passive: true });
+function syncThemeSoon() { syncTheme(); setTimeout(syncTheme, 380); setTimeout(syncTheme, 1600); } // chờ hiệu ứng vào màn chạy xong
+
 function draw() {
   const root = $('#app');
   const y = window.scrollY;
@@ -253,6 +290,7 @@ function draw() {
   countUps(root, '[data-from]');
   if (App.screen.after) App.screen.after(root);
   window.scrollTo(0, y);
+  syncThemeSoon();
 }
 function every(ms, fn) { App.timers.push(setInterval(fn, ms)); }
 // kèo mình tạo: mở đúng bước đang dở (nháp → kiểm tra món, AI cần hỏi lại → nói cách chia, chia xong → chốt, đã gửi → theo dõi)
@@ -287,9 +325,26 @@ function bindActs(root, getActs) {
     if (fn) Promise.resolve(fn(el, ev)).catch((e) => toast(e.message, true));
   });
 }
+// Nút ← ở màn mở được từ nhiều nơi (theo dõi kèo): quay về đúng màn trước trong app, vd chi tiết nhóm.
+// Màn trước là các bước tạo kèo vừa xong, hoặc mở thẳng link (không có màn trước), thì về `fallback`.
+const FLOW_STEP = /^\/keo\/(moi\/|[^/]+\/(mon|nguoi|cach-chia|chot))/;
+function goBack(fallback = '#/') {
+  const prev = App.hist[App.hist.length - 2];
+  if (prev && !FLOW_STEP.test(prev)) history.back(); else go(fallback);
+}
+// ô mật khẩu có nút con mắt hiện/ẩn chữ đã gõ. Đang gõ dở (bàn phím đang mở) thì bấm mắt xong vẫn gõ tiếp được
+const pwInput = (id, attrs = '') => `<span class="pwbox"><input class="input" id="${id}" type="password" ${attrs}><button type="button" class="pweye" data-act="eye" aria-label="Hiện mật khẩu" aria-pressed="false" onpointerdown="this.dataset.f = document.activeElement === this.previousElementSibling ? '1' : ''">${ico('eye', 20, 2.3)}</button></span>`;
 const GLOBAL = {
+  eye: (el) => {
+    const inp = el.previousElementSibling, show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    el.setAttribute('aria-pressed', String(show)); el.setAttribute('aria-label', show ? 'Ẩn mật khẩu' : 'Hiện mật khẩu');
+    el.innerHTML = ico(show ? 'eyeoff' : 'eye', 20, 2.3);
+    if (el.dataset.f) inp.focus({ preventScroll: true });
+  },
   newKeo: () => { App.draft = null; go('#/keo/moi/chup'); },
   back: () => history.back(),
+  goBack: (el) => goBack(el.dataset.fallback || '#/'),
   close: () => closeSheet(),
 };
 

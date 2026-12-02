@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from src import llm, pipeline
 from src.calc import compute_split, norm
-from src.schemas import Receipt, SplitPlan
+from src.schemas import Assignment, Receipt, SplitPlan
 
 from . import accounts, accounts_api, banks, home, limits, notifications, payees, profiles, qrparse, reconcile, store, vietqr
 from .accounts_api import current_user
@@ -335,6 +335,41 @@ def _split_and_save(bill: dict) -> dict:
     bill["result"] = out["result"].model_dump()
     bill["questions"] = out["questions"]
     bill["status"] = "needs_clarification" if out["questions"] else "ready"
+    bill["edited"] = []  # AI hiểu lại từ đầu: bỏ các món người dùng đã tự sửa
+    store.save(bill)
+    return _view(bill)
+
+
+class ShareBody(BaseModel):
+    participants: list[str]  # tên (như trong `members`) của những người trả món này
+    weights: dict[str, int] = {}  # số phần của từng người; không gửi = mỗi người một phần
+
+
+@app.put("/api/bills/{bill_id}/items/{index}/share")
+def set_item_share(bill_id: str, index: int, body: ShareBody, user: dict = Depends(current_user)):
+    """Màn "Nói cách chia": người dùng tự sửa một món chia cho ai (bỏ bớt người, thêm người, ai ăn gấp đôi).
+    Không gọi AI: các món khác giữ nguyên như AI đã hiểu, món này đổi theo người dùng rồi tính lại tiền."""
+    bill = _get_draft(bill_id, user)
+    if not bill.get("plan") or not bill.get("result"):
+        raise HTTPException(409, "Hãy nói hoặc gõ cách chia trước")
+    receipt = _receipt_of(bill)
+    if not 0 <= index < len(receipt.items):
+        raise HTTPException(404, "Kèo không có món này")
+    members = bill["members"]
+    who = [m for m in members if m in set(body.participants)]  # giữ thứ tự trong nhóm, bỏ tên lạ và tên trùng
+    if not who:
+        raise HTTPException(400, "Chọn ít nhất một người trả món này")
+    weights = {m: body.weights.get(m, 1) for m in who}
+    if any(not isinstance(w, int) or not 1 <= w <= 20 for w in weights.values()):
+        raise HTTPException(400, "Mỗi người chịu từ 1 đến 20 phần")
+    plan = SplitPlan(**bill["plan"])
+    plan.assignments = [a for a in plan.assignments if a.index != index] + [
+        Assignment(index=index, participants=who, weights=weights if len(set(weights.values())) > 1 else {})
+    ]
+    result = compute_split(receipt, plan, members, payer=bill["payer"], **_calc_opts(bill["owner"]))
+    bill["plan"] = plan.model_dump()
+    bill["result"] = result.model_dump()
+    bill["edited"] = sorted({*(bill.get("edited") or []), index})
     store.save(bill)
     return _view(bill)
 
@@ -353,8 +388,9 @@ def send_requests(bill_id: str, user: dict = Depends(current_user)):
     bill = _get_bill(bill_id, user)
     if bill["status"] == "requested":
         return bill
-    if bill["status"] != "ready":
-        raise HTTPException(409, "Cần tính tiền xong và trả lời hết câu hỏi của AI trước khi gửi yêu cầu")
+    # AI còn câu hỏi vẫn gửi được: món chưa rõ đã chia đều cho cả nhóm, người tạo kèo thấy cảnh báo ở bước chốt
+    if bill["status"] not in ("ready", "needs_clarification") or not bill.get("result"):
+        raise HTTPException(409, "Cần chia tiền xong trước khi gửi yêu cầu")
     if not (bill.get("result") or {}).get("total"):
         raise HTTPException(409, "Kèo chưa có món nào để chia")
     payee = bill.get("payee") or _default_payee(bill["owner"])
@@ -434,7 +470,9 @@ def group_bills(group_id: str, user: dict = Depends(current_user)):
                 "total_count": len(reqs),
                 "remaining": to_collect - got,
                 "progress": round(got * 100 / to_collect) if to_collect else 0,
-                "mine": {"amount": mine["amount"], "status": mine["status"], "token": mine["token"]} if mine else None,
+                "mine": {"amount": mine["amount"], "status": mine["status"], "token": mine["token"],
+                         "missing": max(0, mine["amount"] - reconcile.received_total(mine))} if mine else None,
+                "me_state": home.viewer_state(b, user["username"]),
             }
         )
     return sorted(out, key=lambda x: x["created"], reverse=True)
@@ -526,6 +564,21 @@ def pay_info(token: str):
     }
 
 
+@app.get("/api/pay/{token}/board")
+def pay_board(token: str):
+    """Cả kèo nhìn từ phía người được chia: ai trả rồi, ai chưa, bục "Ai trả nhanh nhất?". Không có nhắc nợ.
+    Ai cầm link trả tiền của kèo thì xem được, kể cả khách chưa có tài khoản."""
+    found = store.find_by_token(token)
+    if not found:
+        raise HTTPException(404, "Link không hợp lệ")
+    bill, req = found
+    t = home.tracking_data(bill)
+    for o in t["owing"]:  # phần nhắc nợ chỉ người tạo kèo thấy
+        for k in ("username", "reminders", "can_remind"):
+            o.pop(k, None)
+    return {**t, "me": req["member"], "group": bill["group"]["name"]}
+
+
 @app.get("/api/pay/{token}/qr.png")
 def pay_qr(token: str):
     """Ảnh mã QR riêng của khoản này, tạo ngay trong app (không gọi dịch vụ ngoài)."""
@@ -604,7 +657,7 @@ def _get_draft(bill_id: str, user: dict) -> dict:
 
 
 def _reset_split(bill: dict) -> None:
-    bill.update(plan=None, result=None, questions=[], status="draft")
+    bill.update(plan=None, result=None, questions=[], status="draft", edited=[])
 
 
 class ReceiptBody(BaseModel):

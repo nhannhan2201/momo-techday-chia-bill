@@ -116,7 +116,15 @@ a.card:active, button.card:active { transform: translateY(2px) scale(.99); }
 .fab::before { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 3px solid var(--yellow); pointer-events: none; animation: m-ring 2.6s ease-out infinite; }
 .fab svg { animation: m-wobble 4.5s ease-in-out infinite; }
 @keyframes m-wobble { 0%, 86%, 100% { transform: rotate(0); } 89% { transform: rotate(-14deg); } 92% { transform: rotate(11deg); } 95% { transform: rotate(-6deg); } 98% { transform: rotate(3deg); } }
-.fab-tip { animation: m-float 2.8s ease-in-out infinite; }
+/* bong bóng "Chia kèo mới": nảy ra, đứng khoảng 4 giây, ẩn đi, 16 giây sau hiện lại (pha tính trong nav() ở core.js) */
+.fab-tip { animation: m-tip 16s ease-in-out infinite both, m-float 2.8s ease-in-out infinite; }
+@keyframes m-tip {
+  0% { opacity: 0; scale: .5; }
+  3% { opacity: 1; scale: 1.08; }
+  5% { opacity: 1; scale: 1; }
+  28% { opacity: 1; scale: 1; }
+  32%, 100% { opacity: 0; scale: .7; }
+}
 .ping::after { content: ""; position: absolute; inset: -3px; border-radius: 12px; border: 2px solid var(--red); pointer-events: none; animation: m-ring 1.8s ease-out infinite; }
 .roundbtn > svg { animation: m-nudge 2.8s ease-in-out infinite; }
 @keyframes m-nudge { 0%, 70%, 100% { transform: none; } 80% { transform: translateY(3px); } 90% { transform: translateY(-1px); } }

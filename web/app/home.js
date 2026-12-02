@@ -19,7 +19,7 @@ S.auth = {
       <label class="field">Tên đăng nhập<input class="input" id="u" autocomplete="username" autocapitalize="none" placeholder="vd: nam"></label>
       ${st.reg ? `<label class="field">Tên hiển thị<input class="input" id="d" placeholder="vd: Nam"></label>
       <label class="field">Số điện thoại (để bạn bè tìm bạn)<input class="input" id="ph" type="tel" inputmode="tel" placeholder="0909 123 168"></label>` : ''}
-      <label class="field">Mật khẩu<input class="input" id="p" type="password" autocomplete="${st.reg ? 'new-password' : 'current-password'}" placeholder="tối thiểu 6 ký tự"></label>
+      <label class="field">Mật khẩu${pwInput('p', `autocomplete="${st.reg ? 'new-password' : 'current-password'}" placeholder="tối thiểu 6 ký tự"`)}</label>
       <button class="btn yellow full shine" data-act="${st.reg ? 'register' : 'login'}">${st.reg ? 'Tạo tài khoản' : 'Vào app'}</button>
     </form>
     ${bubble('Tài khoản dùng thử cho giám khảo: <b>nam</b> / <b>demo123</b>. Có sẵn kèo Lẩu Thái để bấm thử cả luồng.')}
@@ -57,13 +57,12 @@ const CONFETTI = `<svg class="pop-svg" width="100" height="62" viewBox="0 0 100 
   <path d="M92 60L64 38Q70 24 84 26Z" fill="none" stroke="#13203F" stroke-width="2.5" stroke-linejoin="round"/></g>
 </svg>`;
 function recentRow(k) {
-  const chip = k.status.code === 'collecting' ? 'y' : k.status.code === 'settled' ? 'g' : '';
   const tint = ['#FFC530', '#9CC8FF', '#FFB3C7', '#A8E6C9', '#FFD9A8'][Math.abs([...k.title].reduce((h, c) => h + c.charCodeAt(0), 0)) % 5];
   const abbr = k.title.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
   return `<a href="#" data-act="openKeo" data-id="${k.bill_id}" data-owner="${k.is_owner ? 1 : ''}" data-st="${k.status.code}" class="row" style="padding:9px 0;border-top:2px dashed var(--line);color:inherit;text-decoration:none">
     <span class="tile" style="width:34px;height:34px;border-radius:10px;border-width:2px;font-size:13px;background:${tint}">${esc(abbr)}</span>
     <span class="grow col"><b style="font-size:14px">${esc(k.title)}</b><span class="small muted nowrap">${dm(k.created)} · ${k.is_owner ? 'Bạn trả quán' : 'Bạn được chia'}</span></span>
-    <span class="col" style="align-items:flex-end;gap:2px"><span class="money" style="font-size:15px">${k.total != null ? money(k.total) : '—'}</span><span class="chip ${chip}">${esc(k.status.label)}</span></span>
+    <span class="col" style="align-items:flex-end;gap:2px"><span class="money" style="font-size:15px">${k.total != null ? money(k.total) : '—'}</span>${k.me_state ? meChip(k.me_state) : `<span class="chip">${esc(k.status.label)}</span>`}</span>
   </a>`;
 }
 function homeView(d, overlay = '') {
@@ -87,7 +86,7 @@ function homeView(d, overlay = '') {
         <h1 class="d" style="margin:0;font-size:38px">Chào ${esc(me.display)}!</h1>
         <p style="margin:6px 0 0;font-size:15px;font-weight:600;line-height:1.4">Tối nay đi kèo với ai đó?</p>
       </div>
-      ${mascot('lennao', 'position:absolute;right:6px;top:58px;width:150px;transform:rotate(6deg)', { poke: true })}
+      ${mascot('lennao', 'position:absolute;right:12px;top:58px;width:clamp(118px,37vw,150px);transform:rotate(6deg)', { poke: true })}
     </div>
     <div class="ticket">
       <div class="row" style="justify-content:space-between;padding-left:6px">
@@ -151,7 +150,7 @@ const homeAct = {
     const { id, owner, st } = el.dataset;
     if (owner) return go(`#/keo/${id}/${ownerStep(st)}`);
     const mine = (await api('/api/my/requests')).find((r) => r.bill_id === id);
-    if (mine) location.href = '/pay/' + mine.token;
+    if (mine) location.href = `/pay/${mine.token}?xem=keo`; // kèo người khác tạo: xem cả kèo, dòng của mình có nút Trả ngay
   },
 };
 S.home = { load: homeLoad, view: (d) => homeView(d), act: homeAct };
@@ -176,7 +175,7 @@ S.choThu = {
           </a>
           <div class="row" style="margin:8px 0 4px"><div class="bar grow"><i style="width:${k.progress}%"></i></div><b class="small">${k.progress}%</b></div>
           ${k.people.map((p) => `<div class="row" style="padding:6px 0;border-top:2px dashed var(--line2)">${av(p.member, 'sm')}
-            <span class="grow col"><b style="font-size:14px">${esc(p.member)} · ${money(p.missing)}</b>${stateChip(p.state)}</span>
+            <span class="grow col" style="min-width:0"><b style="font-size:14px">${esc(p.member)} · ${money(p.missing)}</b>${stateChip(p.state).replace('class="chip', 'class="chip sm')}</span>
             <button class="btn xs ${p.can_remind ? 'yellow' : ''}" data-act="remind" data-id="${k.bill_id}" data-m="${esc(p.member)}" ${p.can_remind ? '' : 'disabled'}>${p.can_remind ? 'Nhắc' : 'Đã nhắc'}</button></div>`).join('')}
         </div>`).join('') : '<div class="card flat empty" style="color:var(--muted)">Không ai nợ bạn cả. Ngon!</div>'}
         ${people ? `<button class="btn yellow full" data-act="remindAll">Nhắc khéo cả ${people} người</button>` : ''}
