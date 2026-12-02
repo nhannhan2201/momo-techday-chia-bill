@@ -69,7 +69,7 @@ S.track = {
     return `<div class="screen with-nav">
       ${trackBand(t, {
         from: st.from,
-        left: `<a href="#/" class="iconbtn" aria-label="Về trang chủ">${ico('back', 20)}</a>`,
+        left: `<button class="iconbtn" data-act="goBack" data-fallback="#/" aria-label="Quay lại">${ico('back', 20)}</button>`,
         right: `<button class="iconbtn" data-act="shareAll" aria-label="Chia sẻ link cho mọi người">${ico('share', 18, 2.5)}</button>`,
         celebrate: p.q.get('moi') ? 'big' : t.settled ? 'small' : '',
       })}

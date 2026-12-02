@@ -269,3 +269,40 @@ def test_pay_board_shows_whole_bill_without_reminders(world):
     t = chi.get(f"/api/bills/{bill['id']}/tracking").json()
     assert all("can_remind" in o for o in t["owing"])
     assert guest.get("/api/pay/khongco/board").status_code == 404
+
+
+def test_group_history_shows_state_from_my_side(world, monkeypatch):
+    """Lịch sử kèo của nhóm nói rõ phía mình: kèo mình trả quán thì chờ thu bao nhiêu hay cần nhắc ai,
+    kèo mình được chia thì mình còn nợ bao nhiêu. Nhóm có cả hai thì app hiện cả hai."""
+    from datetime import datetime, timedelta
+
+    from app import home
+
+    chi, an, gid = world["chi"], world["an"], world["gid"]
+    b1 = _create(chi, gid).json()  # Chi trả quán
+    chi.post(f"/api/bills/{b1['id']}/split", json={})
+    b1 = chi.post(f"/api/bills/{b1['id']}/request").json()
+    b2 = _create(an, gid).json()  # An trả quán, Chi được chia
+    an.post(f"/api/bills/{b2['id']}/split", json={})
+    b2 = an.post(f"/api/bills/{b2['id']}/request").json()
+    chi_part = next(r for r in b2["requests"] if r["member"] == "Chi")
+
+    rows = {r["id"]: r for r in chi.get(f"/api/groups/{gid}/bills").json()}
+    s1, s2 = rows[b1["id"]]["me_state"], rows[b2["id"]]["me_state"]
+    owed1 = sum(r["amount"] for r in b1["requests"])
+    assert (s1["code"], s1["tone"], s1["missing"]) == ("collecting", "y", owed1)
+    assert s1["label"] == f"Chờ thu {owed1:,}đ".replace(",", ".")
+    assert (s2["code"], s2["tone"], s2["missing"]) == ("owe", "r", chi_part["amount"])
+    assert rows[b2["id"]]["mine"]["missing"] == chi_part["amount"]
+
+    # 2 ngày sau vẫn chưa ai mở link: kèo của Chi chuyển sang "Cần nhắc 2 người"
+    monkeypatch.setattr(home, "_now", lambda: datetime.now() + timedelta(days=2))
+    s1 = {r["id"]: r for r in chi.get(f"/api/groups/{gid}/bills").json()}[b1["id"]]["me_state"]
+    assert (s1["code"], s1["label"], s1["tone"]) == ("remind", "Cần nhắc 2 người", "r")
+
+    # An xác nhận đã nhận tiền của Chi: phía Chi thành "Bạn đã trả"; trang chủ cũng dùng cùng trạng thái
+    an.post(f"/api/bills/{b2['id']}/received", json={"member": "Chi"})
+    s2 = {r["id"]: r for r in chi.get(f"/api/groups/{gid}/bills").json()}[b2["id"]]["me_state"]
+    assert (s2["code"], s2["label"], s2["tone"]) == ("paid", "Bạn đã trả", "g")
+    recent = {k["bill_id"]: k for k in chi.get("/api/home").json()["recent"]}
+    assert recent[b2["id"]]["me_state"]["code"] == "paid" and recent[b1["id"]]["me_state"]["code"] == "remind"

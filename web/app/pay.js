@@ -3,7 +3,8 @@
 
 const PAY = { token: decodeURIComponent(location.pathname.split('/').filter(Boolean).pop() || ''), d: null, err: null, b: null,
   // 'pay': phần của mình và cách chuyển khoản; 'board': cả kèo, ai trả rồi ai chưa (?xem=keo)
-  view: new URLSearchParams(location.search).get('xem') === 'keo' ? 'board' : 'pay' };
+  view: new URLSearchParams(location.search).get('xem') === 'keo' ? 'board' : 'pay',
+  stack: [] }; // các trang đã đi qua trong cùng lần mở: ← lùi lại từng bước
 const payApi = (suffix = '', method = 'GET') => api(`/api/pay/${encodeURIComponent(PAY.token)}${suffix}`, { method });
 
 // gộp các dòng cùng tỉ lệ: "Lẩu Thái + Ba chỉ bò (chia 5)"
@@ -93,7 +94,7 @@ function payView() {
 }
 // người đã đăng nhập (mở từ trong app) có nút quay lại; khách mở link thì thấy "Không cần cài app"
 const payBrand = () => `<div class="row" style="justify-content:space-between;gap:10px">
-  ${PAY.me ? `<button class="iconbtn" data-act="back" aria-label="Quay lại app">${ico('back', 20)}</button>` : ''}
+  ${PAY.me || PAY.stack.length ? `<button class="iconbtn" data-act="prev" aria-label="Quay lại">${ico('back', 20)}</button>` : ''}
   <a class="brand grow" href="/" style="text-decoration:none;color:inherit" aria-label="Về trang chủ AI bao?"><img src="${A}img/logo.png" alt="" style="width:36px;height:36px;border-radius:11px"><span style="font-size:22px"><b>AI</b> bao?</span></a>
   ${PAY.me ? `<a class="chip big" href="/#/" style="text-decoration:none;color:var(--ink)">${ico('home', 14, 2.5)} Trang chủ</a>` : '<span class="chip big">Không cần cài app</span>'}</div>`;
 const payRow = (k, v, copyVal) => `<div class="row" style="padding:9px 0;border-top:2px dashed var(--line2)">
@@ -135,11 +136,19 @@ PAY.act = {
   },
   copy: (el) => copy(el.dataset.v),
   board: async () => {
+    if (PAY.view !== 'board') PAY.stack.push(PAY.view);
     PAY.view = 'board'; setXem('keo');
     if (!PAY.b) { payDraw(); await boardFetch(); }
     payDraw(true); window.scrollTo(0, 0);
   },
-  payView: () => { PAY.view = 'pay'; setXem(null); payDraw(true); window.scrollTo(0, 0); },
+  payView: () => { if (PAY.view !== 'pay') PAY.stack.push(PAY.view); showView('pay'); },
+  // ←: lùi về trang trước trong lần mở này (cả kèo ↔ phần của bạn); hết thì về màn trước trong app (vd lịch sử nhóm)
+  prev: () => {
+    const v = PAY.stack.pop();
+    if (v) return showView(v);
+    if (PAY.view === 'board' && !PAY.me) return showView('pay'); // khách mở thẳng link cả kèo: về phần của mình
+    return PAY.act.back();
+  },
   // quay lại màn trước trong app (vd danh sách Đang nợ); mở thẳng link thì về trang chủ
   back: () => {
     const fromApp = document.referrer && new URL(document.referrer).origin === location.origin && !document.referrer.includes('/pay/');
@@ -171,7 +180,7 @@ function boardView() {
   };
   return `<div class="screen" style="padding-bottom:40px">
     ${trackBand(t, {
-      left: `<button class="iconbtn" data-act="payView" aria-label="Về phần của bạn">${ico('back', 20)}</button>`,
+      left: `<button class="iconbtn" data-act="prev" aria-label="Quay lại">${ico('back', 20)}</button>`,
       right: PAY.me ? `<a class="iconbtn" href="/#/" aria-label="Về trang chủ AI bao?">${ico('home', 18, 2.5)}</a>` : '',
       sub: `${dm(t.created)} · Tổng ${money(t.total)} · ${esc(t.payer)} ứng tiền`,
       from: PAY.bFrom,
@@ -192,6 +201,11 @@ async function boardFetch() {
   }
 }
 const setXem = (v) => history.replaceState(null, '', location.pathname + (v ? `?xem=${v}` : ''));
+async function showView(v) {
+  PAY.view = v; setXem(v === 'board' ? 'keo' : null);
+  if (v === 'board' && !PAY.b) { payDraw(); await boardFetch(); }
+  payDraw(true); window.scrollTo(0, 0);
+}
 
 function payDraw(enter = false) {
   const root = $('#app');

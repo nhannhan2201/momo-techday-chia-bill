@@ -144,6 +144,11 @@ function topBar(title, back, step = '', extra = '') {
 }
 const bubble = (html, cls = '') => `<div class="bubble ${cls}"><img src="${A}img/logo.png" alt="Trợ lý AI bao?"><div>${html}</div></div>`;
 const zigzag = () => `<svg class="zigzag" viewBox="0 0 350 14" preserveAspectRatio="none" aria-hidden="true"><path d="M1.5 0V5L11 13L20.5 5L30 13L39.5 5L49 13L58.5 5L68 13L77.5 5L87 13L96.5 5L106 13L115.5 5L125 13L134.5 5L144 13L153.5 5L163 13L172.5 5L182 13L191.5 5L201 13L210.5 5L220 13L229.5 5L239 13L248.5 5L258 13L267.5 5L277 13L286.5 5L296 13L305.5 5L315 13L324.5 5L334 13L343.5 5L348.5 9V0Z" fill="#fff" stroke="#13203F" stroke-width="3" stroke-linejoin="round"/><rect x="3" y="0" width="344" height="3.5" fill="#fff"/></svg>`;
+// chip trạng thái kèo nhìn từ phía mình (server: home.viewer_state): "Cần nhắc 1 người", "Bạn nợ 51.000đ"...
+function meChip(s, extra = '') {
+  if (!s) return '';
+  return `<span class="chip ${s.tone || ''} ${extra}">${esc(s.label)}</span>`;
+}
 function stateChip(state) {
   if (!state) return '';
   const cls = { received: 'g', claimed_paid: 'y', agreed: 'y', not_opened: 'r', opened: state.days >= 1 ? 'r' : 'y', collecting: 'y', settled: 'g', draft: '', ready: 'b', needs_clarification: 'r' }[state.code] || '';
@@ -322,9 +327,17 @@ function bindActs(root, getActs) {
     if (fn) Promise.resolve(fn(el, ev)).catch((e) => toast(e.message, true));
   });
 }
+// Nút ← ở màn mở được từ nhiều nơi (theo dõi kèo): quay về đúng màn trước trong app, vd chi tiết nhóm.
+// Màn trước là các bước tạo kèo vừa xong, hoặc mở thẳng link (không có màn trước), thì về `fallback`.
+const FLOW_STEP = /^\/keo\/(moi\/|[^/]+\/(mon|nguoi|cach-chia|chot))/;
+function goBack(fallback = '#/') {
+  const prev = App.hist[App.hist.length - 2];
+  if (prev && !FLOW_STEP.test(prev)) history.back(); else go(fallback);
+}
 const GLOBAL = {
   newKeo: () => { App.draft = null; go('#/keo/moi/chup'); },
   back: () => history.back(),
+  goBack: (el) => goBack(el.dataset.fallback || '#/'),
   close: () => closeSheet(),
 };
 

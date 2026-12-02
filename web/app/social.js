@@ -21,12 +21,14 @@ S.groups = {
   },
   view: ({ fr, groups }, st) => {
     const month = new Date().toISOString().slice(0, 7);
+    // nhóm vừa có kèo mình chờ thu vừa có kèo mình đang nợ thì hiện cả hai
     const chip = (g) => {
       const recv = g.bills.filter((b) => b.is_owner).reduce((s, b) => s + (b.remaining || 0), 0);
-      const owe = g.bills.filter((b) => b.mine && b.mine.status !== 'received').reduce((s, b) => s + b.mine.amount, 0);
-      if (recv) return `<span class="chip y">Chờ thu ${money(recv)}</span>`;
-      if (owe) return `<span class="chip r">Bạn nợ ${money(owe)}</span>`;
-      return '<span class="chip g">Xong hết rồi</span>';
+      const owe = g.bills.filter((b) => b.mine).reduce((s, b) => s + (b.mine.missing != null ? b.mine.missing : b.mine.status === 'received' ? 0 : b.mine.amount), 0);
+      const out = [];
+      if (recv) out.push(`<span class="chip y">Chờ thu ${money(recv)}</span>`);
+      if (owe) out.push(`<span class="chip r">Bạn nợ ${money(owe)}</span>`);
+      return out.join('') || '<span class="chip g">Xong hết rồi</span>';
     };
     const common = (u) => groups.filter((g) => g.members.some((m) => m.username === u)).length;
     return `<div class="screen with-nav">
@@ -53,7 +55,7 @@ S.groups = {
         ${groups.length ? groups.map((g) => `<a class="card row" href="#/nhom/${g.id}" style="color:inherit;text-decoration:none;padding:10px 12px">
           <span class="tile" style="width:56px;height:56px;border-radius:16px;background:var(--yellow-l)"><img src="${stk(g.icon || 'lennao')}" alt=""></span>
           <span class="grow col"><b class="d" style="font-size:18px">${esc(g.name)}</b><span class="small muted">${g.members.length} người · ${g.bills.filter((b) => b.created.startsWith(month)).length} kèo tháng này</span>
-          <span style="margin-top:4px">${chip(g)}</span></span>${ico('right', 20, 3)}</a>`).join('') : '<div class="card flat empty">Chưa có nhóm nào. Lập nhóm để chia kèo cho nhanh!</div>'}
+          <span style="margin-top:4px;display:flex;flex-wrap:wrap;gap:4px 6px">${chip(g)}</span></span>${ico('right', 20, 3)}</a>`).join('') : '<div class="card flat empty">Chưa có nhóm nào. Lập nhóm để chia kèo cho nhanh!</div>'}
         <div class="sec-title"><h2>Bạn bè (${fr.friends.length})</h2></div>
         <div class="card flat" style="padding:4px 14px">${fr.friends.length ? fr.friends.map((u, i) => `<div class="row" style="padding:9px 0;${i ? 'border-top:2px dashed var(--line2)' : ''}">${av(u.display)}
           <span class="grow col"><b>${esc(u.display)}</b><span class="small muted">${esc(u.phone || '@' + u.username)} · ${common(u.username)} nhóm chung</span></span>
@@ -175,13 +177,13 @@ S.group = {
         <div class="row" style="gap:10px"><a class="btn yellow grow sm shine" href="#/keo/moi/chup?nhom=${g.id}" data-act="newHere">${ico('camera', 18, 2.3)}Chia kèo mới</a><button class="btn grow sm" data-act="remindAll">${ico('bell', 18, 2.3)}Nhắc cả nhóm</button></div>
         ${bubble('Đi lại quán cũ? Bấm <b>Làm lại kèo này</b> để dùng lại người và cách chia, khỏi chụp bill luôn!')}
         <div class="sec-title"><h2>Các kèo của nhóm</h2>${bills.length > 4 && !st.all ? `<button class="linkbtn" data-act="more">Xem ${bills.length - 4} kèo cũ hơn</button>` : ''}</div>
-        ${list.length ? list.map((b) => `<div class="card" style="padding:10px 12px">
-          <div class="row" style="cursor:pointer" data-act="openBill" data-id="${b.id}" data-owner="${b.is_owner ? 1 : ''}" data-tok="${b.mine ? b.mine.token : ''}" data-st="${b.status}">
+        ${list.length ? list.map((b) => `<div class="card" style="padding:10px 12px;cursor:pointer" data-act="openBill" data-id="${b.id}" data-owner="${b.is_owner ? 1 : ''}" data-tok="${b.mine ? b.mine.token : ''}" data-st="${b.status}">
+          <div class="row">
             <span class="tile" style="width:40px;height:40px;background:var(--yellow-l);font-size:14px">${esc(b.title.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase())}</span>
             <span class="grow col"><b class="d" style="font-size:17px">${esc(b.title)}</b><span class="small muted">${dm(b.created)} · ${b.people_count} người · ${b.total != null ? money(b.total) : 'nháp'}</span></span>
-            ${stateChip(b.state)}
+            ${b.me_state ? meChip(b.me_state) : stateChip(b.state)}
           </div>
-          ${b.status === 'requested' ? `<div class="row" style="margin-top:8px"><div class="bar grow ${b.progress >= 100 ? 'ok' : ''}"><i style="width:${b.progress}%"></i></div><span class="small" style="font-weight:700">Đã trả ${b.paid_count}/${b.total_count}</span></div>` : ''}
+          ${b.status === 'requested' ? `<div class="row" style="margin-top:8px"><div class="bar grow ${b.progress >= 100 ? 'ok' : ''}"><i style="width:${b.progress}%"></i></div><span class="small" style="font-weight:700">Đã trả ${b.paid_count}/${b.total_count}${b.remaining ? ` · còn ${money(b.remaining)}` : ''}</span></div>` : ''}
           ${b.status === 'requested' ? `<button class="btn xs yellow" style="margin-top:8px" data-act="repeat" data-id="${b.id}">${ico('redo', 14, 3)} Làm lại kèo này</button>` : ''}
         </div>`).join('') : '<div class="card flat empty">Nhóm chưa có kèo nào</div>'}
       </div>
