@@ -131,11 +131,11 @@ Kết quả AI (`SplitPlan`) có 4 tầng, máy áp dụng theo thứ tự ưu t
 
 ## Đọc bill: lấy tổng in trên bill làm gốc
 
-- **Giảm giá** là tổng mọi khoản được trừ: khuyến mại, voucher, giảm thuế theo nghị quyết ("Đã được giảm 48.480 đồng theo NQ204"), bớt tiền lẻ. **Tổng** là số khách thật sự trả cho quán, nên cả nhóm chia đúng số người trả quán đã trả.
+- **Tổng** là đúng số **phải thanh toán** in trên bill ("Tổng thanh toán", "Tổng cộng"...), chép nguyên, không tự chỉnh. **Giảm giá** là các khoản đã trừ để ra số đó: khuyến mại, voucher, giảm thuế theo nghị quyết ("Đã được giảm 48.480 đồng theo NQ204"). Các dòng sau số phải thanh toán như "bớt tiền lẻ", tiền chuyển khoản, tiền thối là chuyện lúc trả tiền, không tính.
 - **Số lượng lẻ** cho món cân ký (0,5 hay 2,03 kg) được giữ nguyên, hiện kiểu "×2,03".
 - **Luật sau AI** (`src/rules.py`, `reconcile_receipt`, không dùng AI): siêu thị như Emart in giá đã gồm VAT và chỉ ghi thêm dòng "Thuế giá trị gia tăng". Nếu AI cộng VAT (hoặc phí) vào mà lệch tổng in, còn bỏ ra thì khớp đúng, máy tự bỏ ra. Mã thuế "VAT08" và mã vạch dính trong tên món cũng được xóa.
 - **Màn kiểm tra món**: tiền món + phí − giảm vẫn lệch tổng in thì hiện cảnh báo với hai nút "Dùng tổng trên bill" (ghi phần chênh vào giảm giá hoặc phí) và "Giữ số mình tính". Máy không tự đoán những kiểu lệch khác vì có thể do AI đọc sót món.
-- **Kiểm tra**: `python run_ocr.py 5` đọc lại mọi ảnh trong `data/bills` (cả `data/bills/private`, chỗ để ảnh bill thật, không đưa lên git) và chấm món, số lượng, phí, tên món, tổng, tiền chia. Với DeepSeek, code cũ: bill hải sản sai 3/3 lần, bill Emart và Lotte Mart (giá đã gồm VAT) cộng dư VAT 6/6 lần, 6 ảnh cũ đúng 18/18. Code mới: đúng 45/45 lần cả 9 ảnh (món, số lượng, phí, tên món sạch, tổng, tiền chia); 12 ca chia tiền từ đầu đến cuối đúng 12/12. Ảnh Lotte Mart chỉ chụp nửa sau bill: đúng là không cộng VAT và màn kiểm tra báo lệch tổng để người dùng chụp thêm.
+- **Kiểm tra**: `python run_ocr.py 5` đọc lại mọi ảnh trong `data/bills` (cả `data/bills/private`, chỗ để ảnh bill thật, không đưa lên git) và chấm món, số lượng, phí, tên món, tổng, tiền chia. Với DeepSeek, code cũ: bill hải sản sai 3/3 lần, bill Emart và Lotte Mart (giá đã gồm VAT) cộng dư VAT 6/6 lần, 6 ảnh cũ đúng 18/18. Code mới: đúng 45/45 lần cả 9 ảnh (món, số lượng, phí, tên món sạch, tổng, tiền chia; bill hải sản ra đúng số phải thanh toán 8.031.570); 12 ca chia tiền từ đầu đến cuối đúng 12/12. Ảnh Lotte Mart chỉ chụp nửa sau bill: đúng là không cộng VAT và màn kiểm tra báo lệch tổng để người dùng chụp thêm.
 
 ## API (web app và app di động dùng chung)
 

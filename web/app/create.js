@@ -283,7 +283,7 @@ S.items = {
             ${off ? `<div class="offby" style="margin-top:8px;background:var(--warn-bg);border:2px solid var(--ink);border-radius:12px;padding:8px 10px;line-height:1.4">
               Bill in tổng <b>${money(r.total)}</b>, mình tính ra <b>${money(sub + ex)}</b>, lệch ${money(Math.abs(off))}.
               ${off > 0 && off === +r.vat ? 'Có thể giá trên bill đã gồm VAT, không cần cộng thêm.'
-                : off > 0 ? 'Có thể bill còn khoản giảm (giảm thuế, bớt tiền lẻ...) mình chưa cộng.' : 'Có thể mình đọc thiếu món hoặc thiếu phí, xem lại giúp mình nha.'}
+                : off > 0 ? 'Có thể bill còn khoản giảm (khuyến mại, giảm thuế...) mình chưa cộng.' : 'Có thể mình đọc thiếu món hoặc thiếu phí, xem lại giúp mình nha.'}
               <div class="row" style="gap:6px;margin-top:6px;justify-content:flex-end">
                 <button class="btn xs" data-act="keepsum" data-b="${bi}">Giữ số mình tính</button>
                 <button class="btn xs blue" data-act="fit" data-b="${bi}">Dùng tổng trên bill</button>

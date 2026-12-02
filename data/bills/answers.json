@@ -103,7 +103,7 @@
   },
   "bill_04_haisan": {
     "shop": null,
-    "note": "Khuyến mại 8.080.050 + giảm thuế NQ204 48.480 + bớt tiền lẻ 31.570 = giảm 8.160.100; khách chuyển 8.000.000",
+    "note": "Tổng phải thanh toán in trên bill 8.031.570 = tiền hàng 16.160.100 − khuyến mại 8.080.050 − giảm thuế NQ204 48.480. Bớt tiền lẻ 31.570 và chuyển khoản 8.000.000 là chuyện lúc trả tiền, không tính.",
     "items": [
       {
         "name": "Óc hương to",
@@ -173,9 +173,9 @@
       }
     ],
     "subtotal": 16160100,
-    "discount": 8160100,
+    "discount": 8128530,
     "vat": 0,
-    "total": 8000000
+    "total": 8031570
   },
   "bill_05_lotte": {
     "shop": "LOTTE MART",
