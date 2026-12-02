@@ -6,6 +6,14 @@ function ensureDraft() {
   return App.draft;
 }
 const photoCount = (d) => d.bills.reduce((s, b) => s + b.photos.length, 0);
+// kèo nhập tay chưa có món nào: thoát khỏi luồng thì xóa luôn, khỏi thành "Nháp" trống ở trang chủ
+async function dropIfEmpty(id) {
+  try {
+    const b = await api(`/api/bills/${id}`);
+    const empty = !(b.bills || []).some((x) => ((x.receipt || {}).items || []).length);
+    if (empty && b.status !== 'requested') await api(`/api/bills/${id}`, { method: 'DELETE' });
+  } catch (e) { /* kèo đã bị xóa hoặc mất mạng: bỏ qua */ }
+}
 
 // ---------- 2a. khung chụp bill ----------
 let camStream = null;
@@ -69,6 +77,7 @@ S.camera = {
     exit: async () => {
       const d = App.draft;
       if (d && photoCount(d) && !(await confirmSheet('Bỏ kèo đang chụp?', 'Các ảnh vừa chụp sẽ bị xóa.', 'Bỏ kèo', true))) return;
+      if (d && d.manual && d.billId) await dropIfEmpty(d.billId);
       App.draft = null; go('#/');
     },
     flash: async (el) => {
@@ -94,10 +103,13 @@ S.camera = {
     },
     pickFiles: async (el) => { const files = [...el.files]; el.value = ''; if (files.length) addPhotos(await Promise.all(files.map(shrink))); },
     manual: async () => {
+      const d = ensureDraft();
+      if (d.billId && d.manual) return go(`#/keo/${d.billId}/mon`); // quay lại kèo nhập tay đang làm, không tạo thêm kèo trống
       busy(true, 'Đang tạo kèo nhập tay', '', 'lennao');
       try {
         const b = await api('/api/bills', { method: 'POST', body: new FormData() });
-        App.draft = { ...(App.draft || {}), billId: b.id };
+        if (d.billId) api(`/api/bills/${d.billId}`, { method: 'DELETE' }).catch(() => {}); // bỏ bản AI đã đọc từ ảnh
+        d.billId = b.id; d.manual = true;
         go(`#/keo/${b.id}/mon`);
       } finally { busy(false); }
     },
@@ -180,7 +192,7 @@ S.photos = {
     },
     confirm: async () => {
       const d = App.draft;
-      if (d.billId && !d.dirty) return go(`#/keo/${d.billId}/mon`); // ảnh không đổi: dùng lại kết quả AI đã đọc
+      if (d.billId && !d.dirty && !d.manual) return go(`#/keo/${d.billId}/mon`); // ảnh không đổi: dùng lại kết quả AI đã đọc
       const fd = new FormData(), order = [];
       d.bills.forEach((b, bi) => b.photos.forEach((p, pi) => { fd.append('image', p.blob, `bill${bi}_${pi}.jpg`); order.push(bi); }));
       fd.append('bill_of', order.join(','));
@@ -188,7 +200,7 @@ S.photos = {
       try {
         const b = await api('/api/bills', { method: 'POST', body: fd });
         if (d.billId) api(`/api/bills/${d.billId}`, { method: 'DELETE' }).catch(() => {}); // bỏ bản đọc cũ
-        d.billId = b.id; d.dirty = false;
+        d.billId = b.id; d.dirty = false; d.manual = false;
         go(`#/keo/${b.id}/mon`);
       } finally { busy(false); }
     },
@@ -228,7 +240,8 @@ S.items = {
     const grand = st.bills.reduce((s, b) => s + sumItems(b.receipt) + extrasOf(b.receipt), 0);
     const tints = ['#FFC530', '#9CC8FF', '#FFB3C7', '#A8E6C9', '#FFD9A8'];
     const manual = !(bill.bills || []).some((b) => (b.images || []).length);
-    const back = App.draft && App.draft.billId === bill.id && !manual ? '#/keo/moi/anh' : '#/';
+    const mine = App.draft && App.draft.billId === bill.id; // vừa đi từ màn chụp bill sang
+    const back = !mine ? '#/' : manual ? '#/keo/moi/chup' : '#/keo/moi/anh'; // nhập tay thì về khung chụp, có ảnh thì về màn kiểm tra ảnh
     const editor = (bi, ii, it) => `<div class="editbox">
       <div class="row" style="gap:6px">
         <input class="input grow" id="e_name" value="${esc(it.name)}" placeholder="Tên món" aria-label="Tên món">
@@ -240,7 +253,7 @@ S.items = {
         <button class="btn xs blue" data-act="save">Lưu</button>
       </div></div>`;
     return `<div class="screen with-bar">
-      ${topBar('Kiểm tra món', back, 'Bước 1/3')}
+      ${topBar('Kiểm tra món', '', 'Bước 1/3')}
       <div class="pad stack" style="gap:12px">
         ${bubble(manual ? 'Kèo nhập tay: thêm từng món và thành tiền giúp mình nha!' : `Mình đọc được <b>${all.length} món</b> từ <b>${st.bills.length} bill</b>. Chỗ nào sai thì bấm nút bút chì để sửa giúp mình nha!`)}
         ${st.bills.map((b, bi) => {
@@ -351,7 +364,7 @@ S.people = {
     const q = st.q.toLowerCase();
     const shown = pool.filter((f) => !q || f.display.toLowerCase().includes(q) || f.username.includes(q) || (f.phone || '').replace(/\D/g, '').includes(q.replace(/\D/g, '') || '§'));
     return `<div class="screen with-bar">
-      ${topBar('Ai đi kèo này?', `#/keo/${d.bill.id}/mon`, 'Bước 2/3')}
+      ${topBar('Ai đi kèo này?', '', 'Bước 2/3')}
       <div class="pad stack" style="gap:12px">
         ${bubble('Kèo này có ai? Chọn <b>cả nhóm</b> cho nhanh, hoặc tích <b>từng bạn</b> bên dưới nha!')}
         ${d.groups.length ? `<div class="sec-title"><h2>Chọn nhóm</h2></div>
