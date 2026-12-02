@@ -210,11 +210,15 @@ S.photos = {
 // ---------- 2c. kiểm tra món AI đọc được ----------
 const sumItems = (r) => r.items.reduce((s, it) => s + (+it.total || 0), 0);
 const extrasOf = (r) => (+r.vat || 0) + (+r.service_fee || 0) - (+r.discount || 0);
+/** Số lượng: món tính theo ký có số lẻ, hiện kiểu Việt "2,03". */
+const fmtQty = (q) => { const n = +q || 1; return Number.isInteger(n) ? String(n) : String(+n.toFixed(3)).replace('.', ','); };
+/** Tiền mình tính lệch tổng in trên bill bao nhiêu (dương = tính dư). 0 khi không có tổng in hoặc chưa có món. */
+const offBy = (r) => (r.total == null || !r.items.length ? 0 : sumItems(r) + extrasOf(r) - r.total);
 function feeLabel(r) {
   const sub = sumItems(r), fee = +r.service_fee || 0, vat = +r.vat || 0;
   const pct = (part, base, word) => {
     const x = (part * 100) / (base || 1), k = Math.round(x * 2) / 2;
-    return Math.abs(x - k) < 0.05 ? `${word} ${String(k).replace('.', ',')}%` : word;
+    return k > 0 && Math.abs(x - k) < 0.05 ? `${word} ${String(k).replace('.', ',')}%` : word;
   };
   const parts = [];
   if (fee) parts.push(pct(fee, sub, 'Phí'));
@@ -245,7 +249,7 @@ S.items = {
     const editor = (bi, ii, it) => `<div class="editbox">
       <div class="row" style="gap:6px">
         <input class="input grow" id="e_name" value="${esc(it.name)}" placeholder="Tên món" aria-label="Tên món">
-        <span class="qty"><button type="button" data-act="qty" data-d="-1" aria-label="Bớt 1">−</button><b id="e_qty">${it.qty || 1}</b><button type="button" data-act="qty" data-d="1" aria-label="Thêm 1">+</button></span>
+        <span class="qty"><button type="button" data-act="qty" data-d="-1" aria-label="Bớt 1">−</button><b id="e_qty" data-q="${+it.qty || 1}">${fmtQty(it.qty)}</b><button type="button" data-act="qty" data-d="1" aria-label="Thêm 1">+</button></span>
         <input class="input" id="e_price" style="width:96px;text-align:right" inputmode="numeric" value="${it.total ? plainMoney(it.total) : ''}" placeholder="Thành tiền" aria-label="Thành tiền">
       </div>
       <div class="row" style="justify-content:flex-end;gap:6px">
@@ -257,7 +261,7 @@ S.items = {
       <div class="pad stack" style="gap:12px">
         ${bubble(manual ? 'Kèo nhập tay: thêm từng món và thành tiền giúp mình nha!' : `Mình đọc được <b>${all.length} món</b> từ <b>${st.bills.length} bill</b>. Chỗ nào sai thì bấm nút bút chì để sửa giúp mình nha!`)}
         ${st.bills.map((b, bi) => {
-          const r = b.receipt, sub = sumItems(r), ex = extrasOf(r);
+          const r = b.receipt, sub = sumItems(r), ex = extrasOf(r), off = offBy(r);
           return `<div class="card flat" style="padding:10px 14px">
           <div class="row" style="padding-bottom:6px;border-bottom:2px dashed var(--line2)">
             <span class="tile" style="width:30px;height:30px;border-radius:9px;border-width:2px;font-size:15px;background:${tints[bi % 5]}">${bi + 1}</span>
@@ -266,7 +270,7 @@ S.items = {
           </div>
           <div class="col" style="padding-top:4px">
             ${r.items.map((it, ii) => (st.editing && st.editing.bi === bi && st.editing.ii === ii) ? editor(bi, ii, it) : `<div class="item ${it.confidence != null && it.confidence < 0.7 ? 'unsure' : ''} ${st.flash === bi + '-' + ii ? 'flash' : ''}">
-              <div class="grow col"><span style="font-size:14px;font-weight:700">${esc(it.name)} <span class="muted" style="font-weight:600">×${it.qty || 1}</span></span>
+              <div class="grow col"><span style="font-size:14px;font-weight:700">${esc(it.name)} <span class="muted" style="font-weight:600">×${fmtQty(it.qty)}</span></span>
               ${it.confidence != null && it.confidence < 0.7 ? '<span class="chip Y" style="align-self:flex-start;margin-top:2px;font-weight:800">AI chưa chắc, xem lại nha</span>' : ''}</div>
               <span class="money" style="font-size:16px">${money(it.total)}</span>
               <button class="iconbtn sm" data-act="edit" data-b="${bi}" data-i="${ii}" aria-label="Sửa ${esc(it.name)}">${ico('pen', 16)}</button>
@@ -276,6 +280,13 @@ S.items = {
           <div style="border-top:2px dashed var(--line2);padding-top:6px;font-size:13px">
             <div class="row" style="justify-content:space-between"><span class="muted">Tạm tính ${plainMoney(sub)} · ${feeLabel(r)}</span><b>${ex >= 0 ? '' : '−'}${money(Math.abs(ex))}</b></div>
             <div class="row" style="justify-content:space-between;margin-top:2px"><b>Tổng ${esc(b.name)}</b><span class="money" style="font-size:20px">${money(sub + ex)}</span></div>
+            ${off ? `<div class="offby" style="margin-top:8px;background:var(--warn-bg);border:2px solid var(--ink);border-radius:12px;padding:8px 10px;line-height:1.4">
+              Bill in tổng <b>${money(r.total)}</b>, mình tính ra <b>${money(sub + ex)}</b>, lệch ${money(Math.abs(off))}.
+              ${off > 0 ? 'Có thể bill còn khoản giảm (giảm thuế, bớt tiền lẻ...) mình chưa cộng.' : 'Có thể mình đọc thiếu món hoặc thiếu phí, xem lại giúp mình nha.'}
+              <div class="row" style="gap:6px;margin-top:6px;justify-content:flex-end">
+                <button class="btn xs" data-act="keepsum" data-b="${bi}">Giữ số mình tính</button>
+                <button class="btn xs blue" data-act="fit" data-b="${bi}">Dùng tổng trên bill</button>
+              </div></div>` : ''}
           </div></div>`;
         }).join('')}
         <div class="totalbar" style="margin-bottom:4px"><span class="grow col"><b>Cả kèo</b><span class="small" style="color:#D5DDF0">${st.bills.length} bill · ${all.length} món</span></span><span class="money" style="font-size:26px;color:var(--yellow)">${money(grand)}</span></div>
@@ -296,13 +307,29 @@ S.items = {
     },
     add: (el) => { App.st.editing = { bi: +el.dataset.b, ii: -1 }; draw(); setTimeout(() => $('#e_name') && $('#e_name').focus(), 30); },
     cancel: () => { App.st.editing = null; draw(); },
-    qty: (el) => { const q = $('#e_qty'); q.textContent = Math.max(1, (+q.textContent || 1) + +el.dataset.d); },
+    qty: (el) => {
+      const q = $('#e_qty'), cur = +q.dataset.q || 1;
+      const next = Math.round((cur + +el.dataset.d) * 1000) / 1000;
+      const v = next > 0 ? next : cur; // món cân ký 1,5 bớt còn 0,5 được, nhưng không xuống 0
+      q.dataset.q = v; q.textContent = fmtQty(v);
+    },
+    // lệch tổng in trên bill: ghi phần chênh vào giảm giá (tính dư) hoặc phí (tính thiếu) để khớp số quán thu
+    fit: async (el) => {
+      const r = App.st.bills[+el.dataset.b].receipt, off = offBy(r);
+      if (off > 0) r.discount = (+r.discount || 0) + off; else r.service_fee = (+r.service_fee || 0) - off;
+      await saveReceipt();
+    },
+    keepsum: async (el) => {
+      const r = App.st.bills[+el.dataset.b].receipt;
+      r.total = sumItems(r) + extrasOf(r);
+      await saveReceipt();
+    },
     save: async () => {
       const { bi, ii } = App.st.editing;
       const name = $('#e_name').value.trim();
       const total = +($('#e_price').value.replace(/\D/g, '')) || 0;
       if (!name || !total) return toast('Nhập tên món và thành tiền nha', true);
-      const it = { name, qty: +$('#e_qty').textContent || 1, total, confidence: 1 };
+      const it = { name, qty: +$('#e_qty').dataset.q || 1, total, confidence: 1 };
       const items = App.st.bills[bi].receipt.items;
       if (ii >= 0) items[ii] = it; else items.push(it);
       App.st.flash = `${bi}-${ii >= 0 ? ii : items.length - 1}`;
@@ -322,10 +349,8 @@ S.items = {
   },
 };
 async function saveReceipt() {
-  const bills = App.st.bills.map((b) => {
-    const r = b.receipt;
-    return { ...r, total: sumItems(r) + extrasOf(r) }; // tổng in trên bill đổi theo món đã sửa
-  });
+  // giữ nguyên tổng in trên bill để còn so: sửa món đúng thì hai số khớp, chưa khớp thì màn này nhắc
+  const bills = App.st.bills.map((b) => ({ ...b.receipt }));
   App.data = await put(`/api/bills/${App.data.id}/receipt`, { bills, names: App.st.bills.map((b) => b.name) });
   draw();
   toast('Đã lưu');

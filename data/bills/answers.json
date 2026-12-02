@@ -100,5 +100,197 @@
     "discount": 0,
     "vat": 111120,
     "total": 1500120
+  },
+  "bill_04_haisan": {
+    "shop": null,
+    "note": "Khuyến mại 8.080.050 + giảm thuế NQ204 48.480 + bớt tiền lẻ 31.570 = giảm 8.160.100; khách chuyển 8.000.000",
+    "items": [
+      {
+        "name": "Óc hương to",
+        "qty": 0.5,
+        "price": 690000,
+        "total": 345000
+      },
+      {
+        "name": "Tôm chiên xù",
+        "qty": 3,
+        "price": 300000,
+        "total": 900000
+      },
+      {
+        "name": "CUA HOÀNG ĐẾ",
+        "qty": 2.03,
+        "price": 2790000,
+        "total": 5663700
+      },
+      {
+        "name": "Tôm hùm Alaska",
+        "qty": 4.36,
+        "price": 1190000,
+        "total": 5188400
+      },
+      {
+        "name": "Bọ biển LOẠI 1",
+        "qty": 1.06,
+        "price": 1800000,
+        "total": 1908000
+      },
+      {
+        "name": "Cá Tầm SaPa",
+        "qty": 1,
+        "price": 350000,
+        "total": 350000
+      },
+      {
+        "name": "Chả mực giã tay HL",
+        "qty": 1,
+        "price": 250000,
+        "total": 250000
+      },
+      {
+        "name": "Cua thịt",
+        "qty": 1.86,
+        "price": 750000,
+        "total": 1395000
+      },
+      {
+        "name": "Nước ngọt lon",
+        "qty": 4,
+        "price": 13000,
+        "total": 52000
+      },
+      {
+        "name": "bia ken",
+        "qty": 4,
+        "price": 23000,
+        "total": 92000
+      },
+      {
+        "name": "Khăn lạnh",
+        "qty": 8,
+        "price": 2000,
+        "total": 16000
+      }
+    ],
+    "subtotal": 16160100,
+    "discount": 8160100,
+    "vat": 0,
+    "total": 8000000
+  },
+  "bill_05_lotte": {
+    "shop": "LOTTE MART",
+    "partial": true,
+    "note": "Ảnh chỉ có món 018-028 (thiếu 17 món đầu). Giá đã gồm VAT 8% (83.259 chỉ là ghi chú). Đúng = không cộng VAT, tổng 1.124.000, app phải báo lệch tổng.",
+    "items": [
+      {
+        "name": "MI KORENO PREMIUM 7 CAP DO 104G",
+        "qty": 2,
+        "price": 9100
+      },
+      {
+        "name": "MY KORENO KIM CHI 100G",
+        "qty": 2,
+        "price": 9100
+      },
+      {
+        "name": "CAY CAO LUOI OKAMURA",
+        "qty": 1,
+        "price": 25200
+      },
+      {
+        "name": "MI XAO BISTRO BO BAM GOI 95G",
+        "qty": 1,
+        "price": 12500
+      },
+      {
+        "name": "MAGARINE T.AN 200G",
+        "qty": 1,
+        "price": 20000
+      },
+      {
+        "name": "CL-GANG TAY CS TN NGAN",
+        "qty": 1,
+        "price": 18900
+      },
+      {
+        "name": "B.XEP NHAN THIT BAP CJ 175G",
+        "qty": 1,
+        "price": 32900
+      },
+      {
+        "name": "B.XEP HAI SAN CJ C.TRE 175G",
+        "qty": 1,
+        "price": 34900
+      },
+      {
+        "name": "CL-BANH PIZZA BO PM 180G",
+        "qty": 1,
+        "price": 30500
+      },
+      {
+        "name": "XUC XICH VIENNA LC 500G",
+        "qty": 1,
+        "price": 42900
+      },
+      {
+        "name": "TUI NYLON SIZE 35-60",
+        "qty": 2,
+        "price": 300
+      }
+    ],
+    "subtotal": 254800,
+    "discount": 0,
+    "vat": 0,
+    "total": 1124000
+  },
+  "bill_06_emart": {
+    "shop": "Emart",
+    "note": "Giá đã gồm VAT 8%: dòng Thuế GTGT 38.925 chỉ là ghi chú, khách trả 525.500.",
+    "items": [
+      {
+        "name": "CÂY LAU NHÀ MEGA MÂM INOX-VÀNG",
+        "qty": 1,
+        "price": 99900
+      },
+      {
+        "name": "NGX POWER100 H.NƯỚC HOA 3.2KG TÚI",
+        "qty": 1,
+        "price": 109000
+      },
+      {
+        "name": "NGX POWER100 NC HOA ĐẬM MÊ 3.2KG TÚI",
+        "qty": 1,
+        "price": 109000
+      },
+      {
+        "name": "NRT ON1 BAMBOO CHARCOAL 500ML",
+        "qty": 1,
+        "price": 34700
+      },
+      {
+        "name": "THẢM LAU CHÂN VẢI BỐ VN SILVA",
+        "qty": 1,
+        "price": 25000
+      },
+      {
+        "name": "GHẾ MINI OVAL DUY TÂN",
+        "qty": 1,
+        "price": 25000
+      },
+      {
+        "name": "MŨ BẢO HIỂM AGU A39",
+        "qty": 1,
+        "price": 99000
+      },
+      {
+        "name": "KH.ƯỚT MAXCOOL CÓ MÙI OPTIMAL SI",
+        "qty": 1,
+        "price": 23900
+      }
+    ],
+    "subtotal": 525500,
+    "discount": 0,
+    "vat": 0,
+    "total": 525500
   }
 }

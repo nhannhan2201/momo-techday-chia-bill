@@ -26,7 +26,7 @@ def _positive_weights(v) -> dict[str, int]:
 
 class Item(BaseModel):
     name: str
-    qty: int = 1
+    qty: float = 1  # có thể lẻ khi tính theo ký
     total: int  # thành tiền của dòng này
     confidence: Optional[float] = None  # 0..1, AI tự đánh giá độ chắc chắn khi đọc dòng này; thấp thì app hiện "AI chưa chắc"
     bill: Optional[int] = None  # món thuộc bill thứ mấy trong kèo (từ 0). None = kèo chỉ có một bill
@@ -52,7 +52,14 @@ class Item(BaseModel):
     @field_validator("qty", mode="before")
     @classmethod
     def _qty(cls, v):
-        return to_int(v) or 1
+        """Món cân ký có số lượng lẻ (0,5 hay 2,03 kg). Không đọc được hoặc không dương thì coi là 1."""
+        if isinstance(v, str):
+            v = v.strip().replace(",", ".")
+        try:
+            q = round(float(v), 3)
+        except (TypeError, ValueError):
+            return 1
+        return q if q > 0 else 1
 
 
 class BillPart(BaseModel):
@@ -72,7 +79,7 @@ class BillPart(BaseModel):
     @field_validator("total", mode="before")
     @classmethod
     def _total(cls, v):
-        return to_int(v)
+        return to_int(v) or None  # 0 nghĩa là không đọc được tổng, coi như không có
 
 
 class Receipt(BaseModel):
@@ -92,7 +99,7 @@ class Receipt(BaseModel):
     @field_validator("total", mode="before")
     @classmethod
     def _total(cls, v):
-        return to_int(v)
+        return to_int(v) or None  # 0 nghĩa là không đọc được tổng, coi như không có
 
 
 class Assignment(BaseModel):
