@@ -491,20 +491,68 @@ function markNames(text, names) {
   });
   return h;
 }
-function chipsFor(detail, nMembers, multi) {
-  if (!detail) return '';
-  return detail.lines.map((l) => `<span class="chip ${l.share_den === 1 && nMembers > 1 ? 'Y' : ''}" style="font-size:12px;padding:1px 8px">${multi && l.bill != null ? `<b>B${l.bill + 1}</b> ` : ''}${esc(shortName(l.name))} ${l.share_den === 1 && nMembers > 1 ? '(bao)' : fracText(l.share_num, l.share_den)}</span>`).join('');
+// ---------- "Mình hiểu vậy nè": từng bill, mỗi món một dòng: tên món · ai trả món đó · mỗi người bao nhiêu ----------
+const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+// món nào ai chia, mỗi người mấy phần (đổi share_num/share_den về số phần nguyên: ⅔ và ⅓ thành 2 và 1)
+function itemShares(b) {
+  const items = (b.receipt && b.receipt.items) || [], det = (b.result && b.result.details) || {};
+  const rows = items.map((it) => ({ it, who: [] }));
+  b.members.forEach((m) => ((det[m] && det[m].lines) || []).forEach((l) => {
+    if (rows[l.index]) rows[l.index].who.push({ m, num: l.share_num, den: l.share_den, amt: l.amount });
+  }));
+  rows.forEach((r) => {
+    const lcm = r.who.reduce((a, w) => (a * w.den) / gcd(a, w.den), 1);
+    r.who.forEach((w) => { w.parts = (w.num * lcm) / w.den; });
+    const g = r.who.reduce((a, w) => gcd(a, w.parts), 0) || 1;
+    r.who.forEach((w) => { w.parts /= g; });
+    r.parts = r.who.reduce((s, w) => s + w.parts, 0);
+    r.even = r.who.every((w) => w.parts === r.who[0].parts);
+  });
+  return rows;
 }
-// "Món 238.650 + phí 31.950 − giảm 0": số cuối cùng của từng người là tiền món cộng phí, VAT, trừ giảm giá, làm tròn
-function breakdown(det) {
-  if (!det) return '';
-  const fees = det.fees != null ? det.fees : Math.max(0, det.extras), disc = det.discount || 0, rnd = det.rounding || 0;
-  if (!fees && !disc && !rnd) return '';
-  const parts = [`món ${plainMoney(det.subtotal)}`];
-  if (fees) parts.push(`+ phí/VAT ${plainMoney(fees)}`);
-  if (disc) parts.push(`− giảm giá ${plainMoney(disc)}`);
-  if (rnd) parts.push(`${rnd > 0 ? '+' : '−'} làm tròn ${plainMoney(Math.abs(rnd))}`);
-  return `<div class="small muted" style="margin-top:2px">${parts.join(' ')}</div>`;
+// avatar những người trả món, xếp chồng; nhóm đông thì hiện 4 người rồi "+N".
+// Chia không đều thì avatar đứng tách nhau, ai chịu nhiều phần hơn có chữ ×2, ×3 ngay sau avatar
+function avStack(r) {
+  const max = r.even ? 5 : 3;
+  const show = r.who.length > max ? r.who.slice(0, max - 1) : r.who, more = r.who.length - show.length;
+  const label = r.who.map((w) => w.m + (r.even ? '' : ` ${w.parts} phần`)).join(', ');
+  return `<span class="istack ${r.even ? '' : 'w'}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${show.map((w) => `<span class="avw">${av(w.m, 'xs')}${!r.even && w.parts > 1 ? `<b class="avx">×${w.parts}</b>` : ''}</span>`).join('')}${more ? `<span class="av xs more">+${more}</span>` : ''}</span>`;
+}
+function itemRow(r) {
+  const k = r.who.length, tot = +r.it.total || 0;
+  // cột tiền là "mỗi người": một người trả cả món thì là giá món; chia không đều thì là tiền một phần
+  const amt = !k ? '—' : r.even ? money(Math.round(tot / k)) : `${money(Math.round(tot / r.parts))}<small>/phần</small>`;
+  return `<span class="imain"><span class="iname">${esc(r.it.name)}</span>${avStack(r)}</span><span class="iamt"><span>${amt}</span></span>`;
+}
+function billCards(b) {
+  const rcp = b.receipt || {}, parts = rcp.parts || [], rows = itemShares(b);
+  // kèo nhiều bill: mỗi bill một thẻ, phí của bill nào ghi ở thẻ bill đó (giống cách tính tiền)
+  const split = parts.length > 1 && rows.every((r) => r.it.bill != null && r.it.bill >= 0 && r.it.bill < parts.length);
+  const groups = split ? parts.map((p, k) => ({ p, rows: rows.filter((r) => r.it.bill === k) })) : [{ p: rcp, rows }];
+  return groups.map(({ p, rows: rs }, k) => {
+    if (!rs.length) return '';
+    const fee = (+p.vat || 0) + (+p.service_fee || 0), disc = +p.discount || 0;
+    const foot = [fee ? `Phí, VAT <b>+${money(fee)}</b>` : '', disc ? `Giảm giá <b>−${money(disc)}</b>` : ''].filter(Boolean).join(' · ');
+    return `<div class="card flat ibill">
+      <div class="ihead"><b>Bill ${k + 1}${p.store ? ' · ' + esc(p.store) : ''}</b><span>· ${rs.length} món</span></div><span class="icol">mỗi người</span>
+      ${rs.map(itemRow).join('')}
+      ${foot ? `<div class="ifoot">${foot} <span>· chia theo phần ăn</span></div>` : ''}
+    </div>`;
+  }).join('');
+}
+// ---------- Chốt sổ: bấm vào một người để xem người đó trả những món nào ----------
+function personDetail(det, isPayer, multi) {
+  if (!det) return '<div class="dnote">Chưa có chi tiết cho kèo này</div>';
+  const lines = det.lines || [];
+  const fees = det.fees != null ? det.fees : Math.max(0, det.extras || 0), disc = det.discount || 0, rnd = det.rounding || 0;
+  const x = [
+    fees ? ['Phí phục vụ + VAT', '+' + money(fees)] : null,
+    disc ? ['Giảm giá', '−' + money(disc)] : null,
+    rnd ? ['Làm tròn', (rnd > 0 ? '+' : '−') + money(Math.abs(rnd))] : null,
+  ].filter(Boolean);
+  return `${isPayer ? '<div class="dnote">Bạn đã trả quán, đây là phần ăn của bạn nên không cần chuyển.</div>' : ''}
+    ${lines.length ? lines.map((l) => `<div class="dl"><span class="dn">${multi && l.bill != null ? `<b class="dbill">B${l.bill + 1}</b>` : ''}${esc(l.name)}</span><span class="df">${l.share_den === 1 ? 'cả món' : `${l.share_num}/${l.share_den}`}</span><span class="da">${money(l.amount)}</span></div>`).join('') : '<div class="dnote">Không chia món nào</div>'}
+    ${x.length ? `<div class="dx">${x.map(([n, v]) => `<div class="dl"><span class="dn">${n}</span><span class="da">${v}</span></div>`).join('')}</div>` : ''}`;
 }
 S.voice = {
   load: async (p) => api(`/api/bills/${p.id}`),
@@ -523,7 +571,8 @@ S.voice = {
   },
   view: (b, st) => {
     const said = b.utterance && b.utterance.trim().toLowerCase() !== 'chia đều';
-    const res = b.result, n = b.members.length;
+    const res = b.result, r0 = b.receipt || {};
+    const incl = [(+r0.vat || 0) + (+r0.service_fee || 0) > 0 ? 'phí, VAT' : '', +r0.discount > 0 ? 'giảm giá' : ''].filter(Boolean).join(' và ');
     const wave = Array.from({ length: 30 }, (_, i) => `<i style="height:${8 + ((i * 37) % 22)}px;animation-delay:${(i % 7) * 0.08}s"></i>`).join('');
     return `<div class="screen with-bar">
       ${topBar('Nói cách chia', `#/keo/${b.id}/nguoi`, 'Bước 2/3')}
@@ -538,13 +587,9 @@ S.voice = {
         ${b.status === 'needs_clarification' ? bubble(`<b>Mình chưa chắc chỗ này:</b><br>${b.questions.map(esc).join('<br>')}<br>Nói lại hoặc gõ lại cách chia giúp mình nha.`, 'warn') : ''}
         <div class="row" style="justify-content:space-between;align-items:baseline"><h2 class="d" style="margin:0;font-size:22px">Mình hiểu vậy nè</h2>
           <button class="linkbtn" data-act="type">${ico('keyboard', 16, 2.3)} Gõ chữ</button></div>
-        ${st.splitting ? bubble('<span class="typing"><i></i><i></i><i></i></span> Mình đang hiểu cách chia...') : res ? (b.plan && b.plan.understanding ? bubble(`<b>Mình hiểu là:</b> ${esc(b.plan.understanding)}`) : '') + `<div class="stack ${st.fresh ? 'fresh' : ''}" style="gap:14px">` + b.members.map((m) => {
-          const det = res.details && res.details[m];
-          return `<div class="card flat person"><span>${av(m)}</span><div class="grow" style="min-width:0">
-            <div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px"><b style="font-size:15px;min-width:0;overflow-wrap:anywhere">${esc(m)}${m === b.payer ? ' <span class="chip">bạn · trả quán</span>' : ''}</b><span class="money" style="font-size:18px;white-space:nowrap">${money(res.per_person[m])}</span></div>
-            ${breakdown(det)}
-            <div class="chips">${chipsFor(det, n, (b.bills || []).length > 1) || '<span class="small muted">Không chia món nào</span>'}</div></div></div>`;
-        }).join('') + `</div><p class="small muted center" style="margin:0">Số trên là tiền cuối cùng mỗi người chuyển: đã cộng phí, VAT và trừ giảm giá.</p>` : '<div class="empty">Giữ nút micro để nói cách chia nha</div>'}
+        ${st.splitting ? bubble('<span class="typing"><i></i><i></i><i></i></span> Mình đang hiểu cách chia...') : res ? (b.plan && b.plan.understanding ? bubble(`<b>Mình hiểu là:</b> ${esc(b.plan.understanding)}`) : '')
+          + `<div class="stack ${st.fresh ? 'fresh' : ''}" style="gap:12px">${billCards(b)}</div>`
+          + `<p class="small muted center" style="margin:0">Bấm <b>Chốt sổ</b> để xem mỗi người trả tổng bao nhiêu${incl ? ` (đã tính ${incl})` : ''}.</p>` : '<div class="empty">Giữ nút micro để nói cách chia nha</div>'}
       </div>
       <div class="actbar">
         <span class="col" style="align-items:center;gap:4px"><button class="mic" id="mic" aria-label="Giữ để nói">${ico('mic', 30, 2.5)}</button>
@@ -681,9 +726,6 @@ function recUI(on) {
 }
 
 // ---------- 4. chốt số tiền ----------
-function describe(lines) {
-  return [...new Set((lines || []).map((l) => shortName(l.name).split(' ').slice(0, 2).join(' ').toLowerCase()))].join(', ');
-}
 S.confirm = {
   load: async (p) => {
     const [bill, payees] = await Promise.all([api(`/api/bills/${p.id}`), api('/api/payees')]);
@@ -693,6 +735,7 @@ S.confirm = {
   },
   view: ({ bill, payees }) => {
     const r = bill.result, others = bill.members.filter((m) => m !== bill.payer);
+    const multi = ((bill.receipt && bill.receipt.parts) || []).length > 1 || (bill.bills || []).length > 1;
     const ex = extrasOf(bill.receipt);
     const pv = bill.payee_view;
     return `<div class="screen with-bar" style="background:var(--mint)">
@@ -703,9 +746,15 @@ S.confirm = {
           <button class="linkbtn" data-act="rename" style="display:flex;color:var(--muted);font-size:12px;font-weight:800;letter-spacing:.06em;padding-right:90px;text-align:left" aria-label="Đổi tên kèo">KÈO ${esc((bill.title || 'chưa đặt tên').toUpperCase())} · ${dm(bill.created)} ✎</button>
           <div class="money" style="font-size:40px;margin-top:2px"><span data-count="${r.total}" data-delay="350" data-dur="900">${money(r.total)}</span></div>
           <div class="small muted" style="margin-bottom:8px;max-width:240px">${(+bill.receipt.discount ? 'Đã trừ giảm giá' + (+bill.receipt.vat || +bill.receipt.service_fee ? ', gồm phí và VAT' : '') + ', chia theo phần ăn' : ex ? 'Đã gồm phí phục vụ và VAT, chia theo phần ăn' : 'Chia theo phần ăn của từng người')}</div>
-          ${bill.members.map((m, i) => `<div class="prow" style="--i:${i}">${av(m, 'sm')}<span class="grow col"><b style="font-size:14px">${esc(m)}${m === bill.payer ? ' (bạn)' : ''}</b>
-            <span class="small muted nowrap">${m === bill.payer ? 'Đã trả quán · gồm làm tròn' : esc(describe(r.details && r.details[m] && r.details[m].lines)) || '—'}</span></span>
-            <span class="money" style="font-size:19px">${money(r.per_person[m])}</span></div>`).join('')}
+          ${bill.members.map((m, i) => {
+            const open = (App.st.open || []).includes(m);
+            return `<div class="pitem ${open ? 'open' : ''}">
+              <button class="prow" style="--i:${i}" data-act="detail" data-m="${esc(m)}" aria-expanded="${open}" aria-controls="pd${i}">${av(m, 'sm')}
+                <b class="grow" style="font-size:14px;min-width:0;overflow-wrap:anywhere">${esc(m)}${m === bill.payer ? ' (bạn)' : ''}</b>
+                <span class="money" style="font-size:19px">${money(r.per_person[m])}</span><span class="pchev" aria-hidden="true">${ico('down', 16, 2.8)}</span></button>
+              <div class="pdet" id="pd${i}" role="region" aria-label="Chi tiết của ${esc(m)}"><div><div class="pdet-in">${personDetail(r.details && r.details[m], m === bill.payer, multi)}</div></div></div>
+            </div>`;
+          }).join('')}
         </div>
         ${zigzag()}
         <div class="card flat row" style="margin-top:16px;padding:10px 12px">
@@ -720,6 +769,14 @@ S.confirm = {
     </div>`;
   },
   act: {
+    // mở/đóng phần chi tiết của một người (không vẽ lại cả màn để hộp trượt mở mượt)
+    detail: (el) => {
+      const box = el.closest('.pitem'), on = !box.classList.contains('open');
+      box.classList.toggle('open', on); el.setAttribute('aria-expanded', String(on));
+      App.st.open = [...(App.st.open || []).filter((m) => m !== el.dataset.m), ...(on ? [el.dataset.m] : [])];
+      haptic(6);
+      if (on) setTimeout(() => { if (box.isConnected) box.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' }); }, 320);
+    },
     rename: () => sheet(`<h2>Tên kèo</h2><input class="input" id="tt" value="${esc(App.data.bill.title || '')}" placeholder="vd: Lẩu Thái"><button class="btn yellow" data-act="ok">Lưu</button>`, {
       ok: async () => { App.data.bill = await api(`/api/bills/${App.data.bill.id}`, { method: 'PATCH', json: { title: $('#tt').value } }); closeSheet(); draw(); },
     }),

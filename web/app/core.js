@@ -154,10 +154,6 @@ function stateChip(state) {
   const cls = { received: 'g', claimed_paid: 'y', agreed: 'y', not_opened: 'r', opened: state.days >= 1 ? 'r' : 'y', collecting: 'y', settled: 'g', draft: '', ready: 'b', needs_clarification: 'r' }[state.code] || '';
   return `<span class="chip ${cls}">${esc(state.label)}</span>`;
 }
-const fracText = (n, d) => {
-  const F = { '1/2': '½', '1/3': '⅓', '2/3': '⅔', '1/4': '¼', '3/4': '¾', '1/5': '⅕', '2/5': '⅖', '3/5': '⅗', '4/5': '⅘', '1/6': '⅙', '5/6': '⅚', '1/8': '⅛' };
-  return F[`${n}/${d}`] || `${n}/${d}`;
-};
 const shortName = (s) => { const t = String(s).replace(/\s*\(.*?\)\s*/g, ' ').trim(); return t.length > 16 ? t.slice(0, 15) + '…' : t; };
 
 // ---------- điều hướng ----------
