@@ -22,12 +22,14 @@ Quy tắc:
 - "total" của mỗi món là thành tiền của dòng đó (đã nhân số lượng).
 - "vat", "service_fee" là số tiền (không phải phần trăm) được CỘNG thêm vào tiền món. Không có thì để 0.
   Hóa đơn ghi giá đã gồm VAT ("đã bao gồm VAT", "trong đó thuế GTGT") thì "vat" = 0.
-- "discount" là số dương: CỘNG TẤT CẢ các khoản được trừ khỏi tiền khách phải trả. Gồm: khuyến mại, chiết khấu,
-  voucher, giảm giá thành viên; giảm thuế ("Đã được giảm 12.300 đồng theo NQ..." là được giảm 12300);
-  "bớt tiền lẻ", "làm tròn" xuống, "tiền lẻ bớt cho khách". Không có khoản nào thì để 0.
-- "total" của hóa đơn là số tiền khách THỰC SỰ trả cho quán, sau mọi khoản giảm kể cả bớt tiền lẻ.
-  Ví dụ "Tổng thanh toán 1.231.500" rồi "Bớt tiền lẻ 1.500" thì total = 1230000. Không thấy thì để null.
-- KHÔNG phải giảm giá: tiền khách đưa, tiền thối lại / tiền thừa trả khách, dòng ghi cách trả (tiền mặt, chuyển khoản, thẻ).
+- "total" của hóa đơn là ĐÚNG số tiền PHẢI THANH TOÁN in trên hóa đơn ("Tổng thanh toán", "Tổng cộng", "Thành tiền",
+  "Số tiền phải trả"...). Chép đúng con số đó, không tự tính lại, không làm tròn. Không thấy thì để null.
+- "discount" là số dương: cộng các khoản giảm đã được trừ để ra số phải thanh toán: khuyến mại, chiết khấu, voucher,
+  giảm giá thành viên; giảm thuế ("Đã được giảm 12.300 đồng theo NQ...") nếu số phải thanh toán đã trừ khoản đó.
+  Không có khoản nào thì để 0.
+- Những dòng nằm SAU số phải thanh toán là chuyện lúc trả tiền, KHÔNG tính vào "discount" và KHÔNG làm đổi "total":
+  "bớt tiền lẻ", "làm tròn", tiền khách đưa, tiền chuyển khoản, tiền thối lại / tiền thừa, dòng ghi cách trả (tiền mặt, thẻ).
+  Ví dụ "Tổng thanh toán 1.231.500", "Chuyển khoản 1.230.000", "Bớt tiền lẻ 1.500" thì total = 1231500.
 - Tự kiểm tra trước khi trả lời: tổng "total" các món + "vat" + "service_fee" - "discount" phải bằng "total" của hóa đơn.
   Nếu không bằng, đọc lại các dòng nằm dưới danh sách món để tìm khoản phí hoặc khoản giảm bị sót, hoặc khoản bị tính hai lần
   (một khoản giảm đã nằm trong dòng khuyến mại thì không cộng lại lần nữa).
