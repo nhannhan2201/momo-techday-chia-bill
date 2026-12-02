@@ -32,6 +32,19 @@ async def _lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Trợ lý chia bill", lifespan=_lifespan)
+
+
+@app.middleware("http")
+async def _always_fresh_app(request, call_next):
+    """Trang và file giao diện: trình duyệt hỏi lại máy chủ mỗi lần mở (không đổi thì chỉ nhận 304),
+    để deploy xong là điện thoại của giám khảo chạy bản mới ngay, không kẹt bản cũ trong bộ nhớ đệm."""
+    resp = await call_next(request)
+    p = request.url.path
+    if p == "/" or p.startswith("/pay/") or (p.startswith("/static/app/") and p.endswith((".js", ".css", ".html", ".webmanifest"))):
+        resp.headers.setdefault("Cache-Control", "no-cache")
+    return resp
+
+
 app.include_router(accounts_api.router)
 app.include_router(payees.router)
 app.include_router(reconcile.router)

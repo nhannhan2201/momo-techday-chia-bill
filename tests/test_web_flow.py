@@ -234,6 +234,10 @@ def test_story_seed_matches_spec(app_):
     page = c.get(f"/pay/{lau['requests'][0]['token']}")
     assert page.status_code == 200 and "/static/app/pay.js" in page.text
     assert "/static/app/core.js" in c.get("/").text and c.get("/api/me/qr.png").headers["content-type"] == "image/png"
+    # file giao diện luôn được hỏi lại máy chủ, deploy xong điện thoại chạy bản mới ngay
+    assert c.get("/").headers["cache-control"] == "no-cache" and page.headers["cache-control"] == "no-cache"
+    assert c.get("/static/app/create.js").headers["cache-control"] == "no-cache"
+    assert "cache-control" not in c.get("/static/app/img/st-100.png").headers  # ảnh sticker vẫn cache bình thường
     # tháng mới mới có 1 kèo (chưa đủ 3): tổng kết mặc định vẫn kể tháng 11, chọn tháng mới thì xem được
     store.save({**lau, "id": "keo-thang-sau", "created": "2027-01-05 12:00:00", "requests": []})
     rc = c.get("/api/recap").json()
