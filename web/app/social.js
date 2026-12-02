@@ -322,8 +322,8 @@ S.me = {
       <div class="small muted">Chỗ nào chưa chắc, AI sẽ hỏi lại thay vì đoán. Số tiền do máy tính tính, không do AI đoán.</div>
       <button class="btn yellow" data-act="close">Hiểu rồi</button>`),
     password: () => sheet(`<h2>Đổi mật khẩu</h2>
-      <label class="field">Mật khẩu hiện tại<input class="input" id="pw0" type="password" autocomplete="current-password"></label>
-      <label class="field">Mật khẩu mới (tối thiểu 6 ký tự)<input class="input" id="pw1" type="password" autocomplete="new-password"></label>
+      <label class="field">Mật khẩu hiện tại${pwInput('pw0', 'autocomplete="current-password"')}</label>
+      <label class="field">Mật khẩu mới (tối thiểu 6 ký tự)${pwInput('pw1', 'autocomplete="new-password"')}</label>
       <button class="btn yellow" data-act="save">Đổi mật khẩu</button>`, {
       save: async () => { await post('/api/auth/password', { old: $('#pw0').value, new: $('#pw1').value }); closeSheet(); toast('Đã đổi mật khẩu'); },
     }),

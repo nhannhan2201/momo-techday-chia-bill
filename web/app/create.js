@@ -496,7 +496,7 @@ const gcd = (a, b) => (b ? gcd(b, a % b) : a);
 // món nào ai chia, mỗi người mấy phần (đổi share_num/share_den về số phần nguyên: ⅔ và ⅓ thành 2 và 1)
 function itemShares(b) {
   const items = (b.receipt && b.receipt.items) || [], det = (b.result && b.result.details) || {};
-  const rows = items.map((it) => ({ it, who: [] }));
+  const rows = items.map((it, i) => ({ it, i, who: [] }));
   b.members.forEach((m) => ((det[m] && det[m].lines) || []).forEach((l) => {
     if (rows[l.index]) rows[l.index].who.push({ m, num: l.share_num, den: l.share_den, amt: l.amount });
   }));
@@ -518,14 +518,16 @@ function avStack(r) {
   const label = r.who.map((w) => w.m + (r.even ? '' : ` ${w.parts} phần`)).join(', ');
   return `<span class="istack ${r.even ? '' : 'w'}" role="img" aria-label="${esc(label)}" title="${esc(label)}">${show.map((w) => `<span class="avw">${av(w.m, 'xs')}${!r.even && w.parts > 1 ? `<b class="avx">×${w.parts}</b>` : ''}</span>`).join('')}${more ? `<span class="av xs more">+${more}</span>` : ''}</span>`;
 }
-function itemRow(r) {
+// bấm vào dòng nào (tên, avatar hay số tiền) cũng mở bảng sửa người trả món đó; món đã tự sửa có dấu bút
+function itemRow(r, edited, flash) {
   const k = r.who.length, tot = +r.it.total || 0;
   // cột tiền là "mỗi người": một người trả cả món thì là giá món; chia không đều thì là tiền một phần
   const amt = !k ? '—' : r.even ? money(Math.round(tot / k)) : `${money(Math.round(tot / r.parts))}<small>/phần</small>`;
-  return `<span class="imain"><span class="iname">${esc(r.it.name)}</span>${avStack(r)}</span><span class="iamt"><span>${amt}</span></span>`;
+  const fx = flash === r.i ? ' flash' : '';
+  return `<button class="imain${fx}" data-act="editItem" data-i="${r.i}" aria-label="${esc(`${r.it.name}: ${r.who.map((w) => w.m + (r.even ? '' : ` ${w.parts} phần`)).join(', ') || 'chưa ai trả'}. Bấm để sửa`)}">${edited.has(r.i) ? `<span class="ied" title="Bạn đã tự sửa món này">${ico('pen', 13, 2.6)}</span>` : ''}<span class="iname">${esc(r.it.name)}</span>${avStack(r)}</button><span class="iamt${fx}" data-act="editItem" data-i="${r.i}"><span>${amt}</span></span>`;
 }
-function billCards(b) {
-  const rcp = b.receipt || {}, parts = rcp.parts || [], rows = itemShares(b);
+function billCards(b, flash) {
+  const rcp = b.receipt || {}, parts = rcp.parts || [], rows = itemShares(b), edited = new Set(b.edited || []);
   // kèo nhiều bill: mỗi bill một thẻ, phí của bill nào ghi ở thẻ bill đó (giống cách tính tiền)
   const split = parts.length > 1 && rows.every((r) => r.it.bill != null && r.it.bill >= 0 && r.it.bill < parts.length);
   const groups = split ? parts.map((p, k) => ({ p, rows: rows.filter((r) => r.it.bill === k) })) : [{ p: rcp, rows }];
@@ -535,7 +537,7 @@ function billCards(b) {
     const foot = [fee ? `Phí, VAT <b>+${money(fee)}</b>` : '', disc ? `Giảm giá <b>−${money(disc)}</b>` : ''].filter(Boolean).join(' · ');
     return `<div class="card flat ibill">
       <div class="ihead"><b>Bill ${k + 1}${p.store ? ' · ' + esc(p.store) : ''}</b><span>· ${rs.length} món</span></div><span class="icol">mỗi người</span>
-      ${rs.map(itemRow).join('')}
+      ${rs.map((r) => itemRow(r, edited, flash)).join('')}
       ${foot ? `<div class="ifoot">${foot} <span>· chia theo phần ăn</span></div>` : ''}
     </div>`;
   }).join('');
@@ -553,6 +555,54 @@ function personDetail(det, isPayer, multi) {
   return `${isPayer ? '<div class="dnote">Bạn đã trả quán, đây là phần ăn của bạn nên không cần chuyển.</div>' : ''}
     ${lines.length ? lines.map((l) => `<div class="dl"><span class="dn">${multi && l.bill != null ? `<b class="dbill">B${l.bill + 1}</b>` : ''}${esc(l.name)}</span><span class="df">${l.share_den === 1 ? 'cả món' : `${l.share_num}/${l.share_den}`}</span><span class="da">${money(l.amount)}</span></div>`).join('') : '<div class="dnote">Không chia món nào</div>'}
     ${x.length ? `<div class="dx">${x.map(([n, v]) => `<div class="dl"><span class="dn">${n}</span><span class="da">${v}</span></div>`).join('')}</div>` : ''}`;
+}
+// Bảng "Ai trả món này?": tích chọn người, ai ăn nhiều hơn thì thêm phần; tiền mỗi người tính thử ngay khi bấm
+function shareSheet(b, i) {
+  const it = b.receipt.items[i], tot = +it.total || 0;
+  const w = Object.fromEntries(itemShares(b)[i].who.map((x) => [x.m, x.parts])); // người đang trả món này -> số phần
+  const chosen = () => b.members.filter((m) => w[m]);
+  const view = () => {
+    const sel = chosen(), all = sel.reduce((s2, m) => s2 + w[m], 0);
+    return `<h2>Ai trả món này?</h2>
+      <div class="row" style="gap:10px;margin-top:-6px"><b class="grow" style="font-size:15px;min-width:0;overflow-wrap:anywhere">${esc(it.name)}</b><span class="money" style="font-size:18px">${money(tot)}</span></div>
+      <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn xs" data-act="all">Cả nhóm chia đều</button><button class="btn xs" data-act="me">Mình bao món này</button></div>
+      <div class="card flat" style="padding:2px 12px">${b.members.map((m, k) => {
+        const on = !!w[m];
+        return `<div class="srow"${k ? ' style="border-top:2px dashed var(--line2)"' : ''}>
+          <button class="row grow" data-act="tg" data-m="${esc(m)}" aria-pressed="${on}">
+            <span class="check ${on ? 'on' : ''}">${on ? ico('check', 16, 3.2) : ''}</span>${av(m, 'sm')}
+            <span class="grow col" style="min-width:0"><b style="font-size:14px;overflow-wrap:anywhere">${esc(m)}${m === b.payer ? ' (bạn)' : ''}</b>
+              <span class="small ${on ? '' : 'muted'}" style="font-weight:700">${on ? money(Math.round((tot * w[m]) / all)) + (w[m] > 1 ? ` · ${w[m]} phần` : '') : 'Không trả món này'}</span></span>
+          </button>
+          ${on ? `<span class="qty"><button type="button" data-act="wt" data-m="${esc(m)}" data-d="-1" aria-label="Bớt một phần của ${esc(m)}" ${w[m] <= 1 ? 'disabled' : ''}>−</button><b aria-label="${w[m]} phần">${w[m]}</b><button type="button" data-act="wt" data-m="${esc(m)}" data-d="1" aria-label="Thêm một phần cho ${esc(m)}" ${w[m] >= 20 ? 'disabled' : ''}>+</button></span>` : ''}
+        </div>`;
+      }).join('')}</div>
+      <p class="small muted" style="margin:0">Ai ăn nhiều hơn thì bấm <b>+</b> để thêm phần (2 phần là gấp đôi).</p>
+      <button class="btn yellow" data-act="save" ${sel.length ? '' : 'disabled'}>${sel.length ? 'Lưu' : 'Chọn ít nhất 1 người'}</button>`;
+  };
+  // vẽ lại trong bảng đang mở (không đóng mở lại cả bảng), giữ chỗ cuộn và nút vừa bấm
+  const paint = () => {
+    const box = $('#sheet .sheet');
+    if (!box) return;
+    const top = box.scrollTop;
+    box.innerHTML = view();
+    box.scrollTop = top;
+    const t = App.tapSel && box.querySelector(App.tapSel);
+    if (t) { t.classList.add('tapped'); t.focus({ preventScroll: true }); }
+  };
+  sheet(view(), {
+    tg: (el) => { const m = el.dataset.m; if (w[m]) delete w[m]; else w[m] = 1; haptic(6); paint(); },
+    wt: (el) => { const m = el.dataset.m; w[m] = Math.max(1, Math.min(20, (w[m] || 1) + +el.dataset.d)); paint(); },
+    all: () => { b.members.forEach((m) => { w[m] = 1; }); paint(); },
+    me: () => { Object.keys(w).forEach((m) => { delete w[m]; }); w[b.payer] = 1; paint(); },
+    save: async () => {
+      const sel = chosen();
+      App.data = await put(`/api/bills/${b.id}/items/${i}/share`, { participants: sel, weights: Object.fromEntries(sel.map((m) => [m, w[m]])) });
+      closeSheet();
+      App.st.flash = i; draw();
+      toast(`Đã sửa ${shortName(it.name)}`);
+    },
+  });
 }
 S.voice = {
   load: async (p) => api(`/api/bills/${p.id}`),
@@ -588,7 +638,8 @@ S.voice = {
         <div class="row" style="justify-content:space-between;align-items:baseline"><h2 class="d" style="margin:0;font-size:22px">Mình hiểu vậy nè</h2>
           <button class="linkbtn" data-act="type">${ico('keyboard', 16, 2.3)} Gõ chữ</button></div>
         ${st.splitting ? bubble('<span class="typing"><i></i><i></i><i></i></span> Mình đang hiểu cách chia...') : res ? (b.plan && b.plan.understanding ? bubble(`<b>Mình hiểu là:</b> ${esc(b.plan.understanding)}`) : '')
-          + `<div class="stack ${st.fresh ? 'fresh' : ''}" style="gap:12px">${billCards(b)}</div>`
+          + `<div class="small muted row" style="gap:6px;margin-top:-4px">${ico('pen', 14, 2.4)}<span>Chưa đúng món nào thì bấm vào món đó để chọn lại người trả.</span></div>`
+          + `<div class="stack ${st.fresh ? 'fresh' : ''}" style="gap:12px">${billCards(b, st.flash)}</div>`
           + `<p class="small muted center" style="margin:0">Bấm <b>Chốt sổ</b> để xem mỗi người trả tổng bao nhiêu${incl ? ` (đã tính ${incl})` : ''}.</p>` : '<div class="empty">Giữ nút micro để nói cách chia nha</div>'}
       </div>
       <div class="actbar">
@@ -603,6 +654,7 @@ S.voice = {
   },
   after: () => {
     App.st.fresh = false; // thẻ kết quả chỉ bật ra một lần sau mỗi lần chia
+    App.st.flash = null; // món vừa sửa chỉ nháy sáng một lần
     const mic = $('#mic');
     if (!mic) return;
     // giữ để nói: không vẽ lại màn khi đang giữ (trên điện thoại, xóa nút đang chạm sẽ làm mất sự kiện thả tay)
@@ -634,6 +686,7 @@ S.voice = {
       }
       go(`#/keo/${App.data.id}/chot`);
     },
+    editItem: (el) => shareSheet(App.data, +el.dataset.i),
     type: () => sheet(`<h2>Gõ cách chia</h2>
       <textarea class="input" id="ut" placeholder="Ví dụ: Lẩu với bò chia đều 5 người. Nam không ăn tôm. Huy bao nước.">${esc(App.data.utterance && App.data.utterance !== 'chia đều' ? App.data.utterance : '')}</textarea>
       <button class="btn yellow" data-act="send">Chia theo câu này</button>`, {

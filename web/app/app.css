@@ -100,6 +100,11 @@ img { max-width: 100%; }
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 700; }
 .input { width: 100%; height: 48px; padding: 0 14px; border-radius: 14px; border: 2.5px solid var(--ink); background: #fff; font-size: 16px; font-weight: 600; outline: none; }
 .input:focus { box-shadow: 0 0 0 3px var(--yellow); }
+.pwbox { position: relative; display: block; }
+.pwbox .input { padding-right: 52px; }
+.pwbox input::-ms-reveal, .pwbox input::-ms-clear { display: none; } /* Edge có sẵn nút mắt riêng: ẩn đi để khỏi hai nút */
+.pweye { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); width: 44px; height: 40px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; }
+.pweye[aria-pressed="true"] { color: var(--ink); }
 textarea.input { height: auto; min-height: 84px; padding: 10px 14px; line-height: 1.4; resize: vertical; }
 .check { width: 26px; height: 26px; flex-shrink: 0; border-radius: 8px; border: 2.5px solid var(--ink); background: #fff; display: inline-flex; align-items: center; justify-content: center; }
 .check.on { background: var(--yellow); }
@@ -215,6 +220,14 @@ textarea.input { height: auto; min-height: 84px; padding: 10px 14px; line-height
 .istack .avw { display: inline-flex; align-items: center; }
 .istack .avx { margin-left: 2px; font-size: 11.5px; font-weight: 800; }
 .av.more { background: #fff; font-family: var(--body); font-size: 10px; }
+button.imain { width: 100%; margin: 0; border: 0; border-top: 2px dashed var(--line2); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.iamt { cursor: pointer; }
+.imain:active, .imain:active + .iamt, .imain:has(+ .iamt:active), .iamt:active { background: var(--yellow-l); }
+.imain.flash, .iamt.flash { animation: m-flash 1.4s ease-out; }
+.ied { display: inline-flex; flex-shrink: 0; margin-right: -3px; color: var(--blue); }
+.srow { display: flex; align-items: center; gap: 8px; padding: 8px 0; }
+.srow > button.row { min-width: 0; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.qty button[disabled] { opacity: .3; }
 .iamt { justify-content: flex-end; padding-left: 8px; font-family: var(--display); font-size: 15px; font-weight: 800; line-height: 1.1; white-space: nowrap; }
 .iamt > span { position: relative; top: 2px; } /* chữ số Baloo nằm cao hơn tâm dòng */
 .iamt small { margin-left: 1px; font-family: var(--body); font-size: 10.5px; font-weight: 700; color: var(--muted); }

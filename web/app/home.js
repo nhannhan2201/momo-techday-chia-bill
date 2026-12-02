@@ -19,7 +19,7 @@ S.auth = {
       <label class="field">Tên đăng nhập<input class="input" id="u" autocomplete="username" autocapitalize="none" placeholder="vd: nam"></label>
       ${st.reg ? `<label class="field">Tên hiển thị<input class="input" id="d" placeholder="vd: Nam"></label>
       <label class="field">Số điện thoại (để bạn bè tìm bạn)<input class="input" id="ph" type="tel" inputmode="tel" placeholder="0909 123 168"></label>` : ''}
-      <label class="field">Mật khẩu<input class="input" id="p" type="password" autocomplete="${st.reg ? 'new-password' : 'current-password'}" placeholder="tối thiểu 6 ký tự"></label>
+      <label class="field">Mật khẩu${pwInput('p', `autocomplete="${st.reg ? 'new-password' : 'current-password'}" placeholder="tối thiểu 6 ký tự"`)}</label>
       <button class="btn yellow full shine" data-act="${st.reg ? 'register' : 'login'}">${st.reg ? 'Tạo tài khoản' : 'Vào app'}</button>
     </form>
     ${bubble('Tài khoản dùng thử cho giám khảo: <b>nam</b> / <b>demo123</b>. Có sẵn kèo Lẩu Thái để bấm thử cả luồng.')}

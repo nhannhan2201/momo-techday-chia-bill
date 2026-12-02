@@ -34,6 +34,8 @@ const I = {
   camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', check: '<path d="M5 12.5l4.5 4.5L19 7"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
   redo: '<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/>', pen: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>',
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  eyeoff: '<path d="M3 3l18 18"/><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2M6.6 6.6C3.9 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5-1.4"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
   bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>', flash: '<path d="M13 3L5 13h6l-1 8 8-10h-6z"/>',
   image: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/>',
@@ -330,7 +332,16 @@ function goBack(fallback = '#/') {
   const prev = App.hist[App.hist.length - 2];
   if (prev && !FLOW_STEP.test(prev)) history.back(); else go(fallback);
 }
+// ô mật khẩu có nút con mắt hiện/ẩn chữ đã gõ. Đang gõ dở (bàn phím đang mở) thì bấm mắt xong vẫn gõ tiếp được
+const pwInput = (id, attrs = '') => `<span class="pwbox"><input class="input" id="${id}" type="password" ${attrs}><button type="button" class="pweye" data-act="eye" aria-label="Hiện mật khẩu" aria-pressed="false" onpointerdown="this.dataset.f = document.activeElement === this.previousElementSibling ? '1' : ''">${ico('eye', 20, 2.3)}</button></span>`;
 const GLOBAL = {
+  eye: (el) => {
+    const inp = el.previousElementSibling, show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    el.setAttribute('aria-pressed', String(show)); el.setAttribute('aria-label', show ? 'Ẩn mật khẩu' : 'Hiện mật khẩu');
+    el.innerHTML = ico(show ? 'eyeoff' : 'eye', 20, 2.3);
+    if (el.dataset.f) inp.focus({ preventScroll: true });
+  },
   newKeo: () => { App.draft = null; go('#/keo/moi/chup'); },
   back: () => history.back(),
   goBack: (el) => goBack(el.dataset.fallback || '#/'),
