@@ -194,7 +194,7 @@ Cập nhật lần cuối khi hoàn thành bước API. Kế hoạch gốc có 1
 
 ## Giọng nói bằng ElevenLabs (tùy chọn)
 
-Điền `ELEVENLABS_API_KEY=` trong `.env` là app dùng ElevenLabs Scribe thay cho `ASR_MODEL` (không cần sửa gì khác). Muốn quay về model cũ: `ASR_PROVIDER=openai`. Tùy chọn: `ELEVENLABS_MODEL` (mặc định `scribe_v2`), `ELEVENLABS_LANGUAGE` (mặc định `vi`), `ELEVENLABS_KEYTERMS=0` để tắt gợi ý tên (gợi ý làm ElevenLabs tính thêm 20% phí). Nếu ElevenLabs từ chối gợi ý, code tự gọi lại không gợi ý. Gọi thẳng `POST https://api.elevenlabs.io/v1/speech-to-text` bằng `httpx`, không thêm thư viện.
+Điền `ELEVENLABS_API_KEY=` trong `.env` là app dùng ElevenLabs Scribe thay cho `ASR_MODEL` (không cần sửa gì khác). Muốn quay về model cũ: `ASR_PROVIDER=openai`. Tùy chọn: `ELEVENLABS_MODEL` (mặc định `scribe_v3`), `ELEVENLABS_LANGUAGE` (mặc định `vi`), `ELEVENLABS_KEYTERMS=0` để tắt gợi ý tên (gợi ý làm ElevenLabs tính thêm 20% phí). Nếu ElevenLabs từ chối gợi ý, code tự gọi lại không gợi ý. Gọi thẳng `POST https://api.elevenlabs.io/v1/speech-to-text` bằng `httpx`, không thêm thư viện.
 
 So sánh với model cũ trên cùng file ghi âm (cần cả hai key):
 
@@ -205,6 +205,18 @@ ELEVEN_MODELS=scribe_v2,scribe_v3 python run_asr_compare.py
 ```
 
 Bảng cuối có WER (tỉ lệ từ sai), số tên nghe đúng, và quan trọng nhất là số ca **chia ra đúng tiền**. 6 file có sẵn là giọng đọc rõ ràng nên chưa đủ để kết luận: nên ghi thêm vài câu thật trên điện thoại, có tiếng ồn, có tên ngắn (An, Chi) và nói "bill 1, bill 2".
+
+Kết quả ngày 02/12/2026 trên 6 file `data/voice` (hiểu câu chia bằng DeepSeek):
+
+| Model giọng nói | WER | WER bỏ dấu | Tên nghe đúng | Chia đúng tiền | Giây/câu |
+|---|---|---|---|---|---|
+| Grok STT (cũ) | 3,4% | 1,7% | 21/24 | 6/6 | 5,5 |
+| ElevenLabs scribe_v2 + gợi ý tên | 3,2% | 2,6% | 24/24 | 6/6 | 1,8 |
+| ElevenLabs scribe_v2 không gợi ý | 5,3% | 2,6% | 20/24 | 6/6 | 1,6 |
+| **ElevenLabs scribe_v3 + gợi ý tên** (mặc định) | **1,2%** | **0%** | 23/24 | 6/6 | **1,2** |
+| ElevenLabs scribe_v3 không gợi ý | 1,2% | 0% | 23/24 | 6/6 | 1,3 |
+
+Grok nghe "An" thành "ăn", "Bình" thành "mình", "chia" thành "chi"; ElevenLabs có gợi ý tên thì nghe đúng tên gần hết. Lần chạy đầu scribe_v3 có một ca AI hỏi lại ("bốn người ăn: Bình, Chi, Dũng"), đã thêm luật vào prompt nên lần chạy sau đúng cả 6. WER của bản có gợi ý hơi cao hơn vì model chép "trà đào" thành tên đầy đủ trên hóa đơn "Trà đào cam sả" (không ảnh hưởng chia tiền).
 
 ## Kiểm thử
 

@@ -91,6 +91,8 @@ Quy tắc:
   "Bình" thành "mình", "Chi" thành "chia", "Khánh" thành "khanh"); "bill" có thể thành "bin", "biu"; tên món có thể sai dấu.
   Nếu một từ giống tên thành viên (hoặc tên món) về âm và đứng đúng vị trí của tên người (hoặc tên món) trong câu thì coi là tên đó.
   "mình" chỉ là tên "Bình" khi nhóm có Bình và "mình" đứng chỗ một người khác người nói; còn lại "mình" = speaker.
+  Câu nói đếm số người ("bốn người", "cả ba") mà danh sách tên kể ra thiếu đúng một người, và có một từ giống tên
+  người thiếu đứng ngay trong danh sách đó ("bốn người ăn, Bình, Chi, Dũng" khi nhóm có An) thì từ đó là tên người thiếu.
 - Một người hay một món được nhắc tới thì PHẢI có tác dụng trong kết quả. Đừng trả mọi thứ rỗng khi câu nói có chia riêng.
 - Nếu một tên không khớp thành viên nào, không rõ câu nói nói về món hay bill nào, hoặc hai cách hiểu cho ra tiền khác nhau,
   KHÔNG đoán: thêm một câu hỏi tiếng Việt ngắn vào "questions".

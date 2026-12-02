@@ -15,7 +15,7 @@ ASR_MODEL = os.getenv("ASR_MODEL", "")      # model giọng nói thành chữ (q
 # Giọng nói bằng ElevenLabs Scribe: điền ELEVENLABS_API_KEY là dùng (ASR_PROVIDER trống = tự chọn)
 ASR_PROVIDER = os.getenv("ASR_PROVIDER", "")  # "elevenlabs" | "openai" | trống
 ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_API_KEY", "")
-ELEVENLABS_MODEL = os.getenv("ELEVENLABS_MODEL", "") or "scribe_v2"
+ELEVENLABS_MODEL = os.getenv("ELEVENLABS_MODEL", "") or "scribe_v3"
 ELEVENLABS_LANGUAGE = os.getenv("ELEVENLABS_LANGUAGE", "") or "vi"
 ELEVENLABS_KEYTERMS = os.getenv("ELEVENLABS_KEYTERMS", "1") != "0"  # gợi ý tên người, tên món (tốn thêm 20% phí)
 
