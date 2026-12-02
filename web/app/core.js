@@ -120,12 +120,19 @@ function confirmSheet(title, text, okLabel = 'Đồng ý', danger = false) {
 }
 
 // ---------- mẩu giao diện dùng chung ----------
+// Bong bóng "Chia kèo mới" hiện vài giây rồi ẩn, chu kỳ 16 giây. Thanh dưới được vẽ lại mỗi lần đổi màn hay bấm nút,
+// nên tính pha theo đồng hồ chung để bong bóng không bật lại từ đầu mỗi lần vẽ.
+const TIP_CYCLE = 16000, TIP_T0 = Date.now() + 1200;
+function tipDelay() {
+  const t = Date.now() - TIP_T0;
+  return t < 0 ? -t : -(t % TIP_CYCLE);
+}
 function nav(on) {
   const it = (k, href, icon, label, sw = 2.3) => `<a href="${href}" class="${on === k ? 'on' : ''}">${ico(icon, 22, sw)}${label}</a>`;
   return `<nav class="nav" aria-label="Điều hướng chính">
     ${it('home', '#/', 'home', 'Trang chủ')}${it('group', '#/nhom', 'group', 'Nhóm')}<span aria-hidden="true"></span>
     ${it('recap', '#/tong-ket', 'chart', 'Tổng kết', 2.5)}${it('me', '#/toi', 'user', 'Tôi')}
-    <span class="fab-tip" aria-hidden="true">Chia kèo mới</span>
+    <span class="fab-tip" aria-hidden="true" style="animation-delay:${tipDelay()}ms,0s">Chia kèo mới</span>
     <a href="#/keo/moi/chup" class="fab" aria-label="Chia kèo mới" data-act="newKeo">${ico('camera', 28, 2.3)}</a>
   </nav>`;
 }
@@ -220,6 +227,33 @@ async function route() {
   if (scr.enter) scr.enter(params);
 }
 const ENTER_CLS = ['in', 'ovl', 'e-fwd', 'e-back', 'e-tab', 'e-first'];
+// ---------- màu thanh trạng thái ----------
+// Android tô thanh trạng thái theo <meta name="theme-color">. Lấy đúng màu của phần đang nằm sát mép trên màn hình
+// (trang chủ vàng, tab Tôi xanh, theo dõi kèo xanh đậm, các màn nền kem...), cuộn trang thì đổi theo.
+// Lớp mờ nửa trong suốt (nền sau bảng trượt) bỏ qua, lấy màu thật bên dưới.
+function topColor() {
+  const x = Math.round(innerWidth / 2);
+  for (const el of document.elementsFromPoint(x, 2)) {
+    const m = getComputedStyle(el).backgroundColor.match(/rgba?\(([^)]+)\)/);
+    if (!m) continue;
+    const p = m[1].split(/[\s,/]+/).filter(Boolean).map(parseFloat);
+    if (p.length < 4 || p[3] >= 0.95) return `rgb(${Math.round(p[0])}, ${Math.round(p[1])}, ${Math.round(p[2])})`;
+  }
+  return null;
+}
+let themeRaf = 0;
+function syncTheme() {
+  if (themeRaf) return;
+  themeRaf = requestAnimationFrame(() => {
+    themeRaf = 0;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    const c = meta && topColor();
+    if (c && meta.content !== c) meta.content = c;
+  });
+}
+window.addEventListener('scroll', syncTheme, { passive: true });
+function syncThemeSoon() { syncTheme(); setTimeout(syncTheme, 380); setTimeout(syncTheme, 1600); } // chờ hiệu ứng vào màn chạy xong
+
 function draw() {
   const root = $('#app');
   const y = window.scrollY;
@@ -253,6 +287,7 @@ function draw() {
   countUps(root, '[data-from]');
   if (App.screen.after) App.screen.after(root);
   window.scrollTo(0, y);
+  syncThemeSoon();
 }
 function every(ms, fn) { App.timers.push(setInterval(fn, ms)); }
 // kèo mình tạo: mở đúng bước đang dở (nháp → kiểm tra món, AI cần hỏi lại → nói cách chia, chia xong → chốt, đã gửi → theo dõi)

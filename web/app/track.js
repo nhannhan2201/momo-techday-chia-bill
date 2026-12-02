@@ -2,6 +2,35 @@
 'use strict';
 
 // ---------- 5. theo dõi thanh toán ----------
+/** Khối xanh đậm đầu trang theo dõi: đã thu, còn lại, thanh tiến độ từng người, bục "Ai trả nhanh nhất?".
+ *  Dùng chung cho người tạo kèo (S.track) và trang "cả kèo" của người được chia (pay.js).
+ *  o.left / o.right: nút hai bên tiêu đề; o.sub: dòng phụ; o.from: số cũ để chạy số; o.celebrate: 'big' | 'small'. */
+function trackBand(t, o = {}) {
+  const from = o.from || {};
+  const segColor = (s, i) => (s.paid ? ['#9CC8FF', '#A8E6C9', '#FFD9A8', '#FFB3C7', '#FFE7A1'][i % 5] : '#fff');
+  const r1 = t.ranking[0], r2 = t.ranking[1], r3 = t.ranking[2];
+  const ago = (s) => (s < 3600 ? `sau ${Math.max(1, Math.round(s / 60))} phút` : s < 86400 ? `sau ${Math.round(s / 3600)} giờ` : `sau ${Math.round(s / 86400)} ngày`);
+  const empty = [1, 2, 3].filter((k) => !t.ranking[k - 1]); // các bậc chưa có ai, gợi ý người còn nợ theo cặp
+  const hint = (place) => { const i = empty.indexOf(place); return t.owing.slice(i * 2, i * 2 + 2).map((x) => shortName(x.member)).join(' hay '); };
+  const podium = (x, place, h, bg) => `<div class="p">
+    ${x ? `${av(x.member)}<b style="font-size:13px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.member)}</b><span class="pill">${money(x.amount)}</span><span class="small nowrap" style="color:#D5DDF0">${ago(x.seconds_after_sent)}</span>`
+      : `<span class="av" style="background:#fff">?</span><b style="font-size:13px">Ai đây?</b><span class="small nowrap" style="color:#D5DDF0;max-width:100%;overflow:hidden;text-overflow:ellipsis">${esc(hint(place) || '...')}</span>`}
+    <div class="blk" style="height:${h}px;background:${bg}">${place}</div></div>`;
+  return `<div class="band">
+    <div class="row">${o.left || ''}
+      <span class="grow col" style="min-width:0"><b class="d" style="font-size:24px;overflow-wrap:anywhere">Kèo ${esc(String(t.title).replace(/^Kèo\s+/i, ''))}</b><span class="small" style="color:#D5DDF0">${o.sub || `${dm(t.created)} · Tổng ${money(t.total)}`}</span></span>
+      ${o.right || ''}</div>
+    <div class="row" style="justify-content:space-between;margin-top:14px;align-items:flex-end">
+      <span class="col"><span class="small" style="color:#D5DDF0">Đã thu</span><span class="money" style="font-size:28px;color:var(--yellow)" data-count="${t.collected}" ${from.collected != null ? `data-from="${from.collected}" data-delay="0"` : ''}>${money(t.collected)}</span></span>
+      <span class="col" style="align-items:flex-end"><span class="small" style="color:#D5DDF0">Còn</span><span class="money" style="font-size:22px;text-align:right" data-count="${t.remaining}" ${from.remaining != null ? `data-from="${from.remaining}" data-delay="0"` : ''}>${money(t.remaining)}</span></span>
+    </div>
+    <div class="seg-bar" style="margin-top:8px">${t.segments.map((s, i) => `<span style="flex:0 0 ${s.pct}%;background:${segColor(s, i)};${s.paid ? '' : 'background-image:repeating-linear-gradient(135deg,#fff 0 6px,#F3EDE0 6px 12px)'}" title="${esc(s.member)}">${esc(initial(s.member))}</span>`).join('')}</div>
+    ${o.celebrate === 'big' ? '<i hidden data-celebrate="big" data-celebrate-delay="300"></i>' : o.celebrate === 'small' ? '<i hidden data-celebrate="small" data-celebrate-delay="700"></i>' : ''}
+    ${t.settled ? `<div class="row" style="margin-top:16px;justify-content:center">${mascot('100', 'width:90px', { cls: 'stamp' })}<b class="d" style="font-size:26px;color:var(--yellow)">Thu đủ rồi!</b></div>` : `
+    <h2 class="d center" style="margin:16px 0 8px;font-size:20px">Ai trả nhanh nhất?</h2>
+    <div class="podium">${podium(r2, 2, 70, 'var(--lblue)')}${podium(r1, 1, 98, 'var(--yellow)')}${podium(r3, 3, 52, '#fff')}</div>`}
+  </div>`;
+}
 S.track = {
   load: async (p) => {
     const [t, bill] = await Promise.all([api(`/api/bills/${p.id}/tracking`), api(`/api/bills/${p.id}`)]);
@@ -19,17 +48,6 @@ S.track = {
   },
   after: () => { App.st.from = null; },
   view: ({ t, bill }, st, p) => {
-    const from = st.from || {};
-    const tokens = Object.fromEntries(bill.requests.map((r) => [r.member, r.token]));
-    const segColor = (s, i) => (s.paid ? ['#9CC8FF', '#A8E6C9', '#FFD9A8', '#FFB3C7', '#FFE7A1'][i % 5] : '#fff');
-    const r1 = t.ranking[0], r2 = t.ranking[1], r3 = t.ranking[2];
-    const ago = (s) => (s < 3600 ? `sau ${Math.max(1, Math.round(s / 60))} phút` : s < 86400 ? `sau ${Math.round(s / 3600)} giờ` : `sau ${Math.round(s / 86400)} ngày`);
-    const empty = [1, 2, 3].filter((k) => !t.ranking[k - 1]); // các bậc chưa có ai, gợi ý người còn nợ theo cặp
-    const hint = (place) => { const i = empty.indexOf(place); return t.owing.slice(i * 2, i * 2 + 2).map((o) => shortName(o.member)).join(' hay '); };
-    const podium = (x, place, h, bg) => `<div class="p">
-      ${x ? `${av(x.member)}<b style="font-size:13px">${esc(x.member)}</b><span class="pill">${money(x.amount)}</span><span class="small" style="color:#D5DDF0">${ago(x.seconds_after_sent)}</span>`
-        : `<span class="av" style="background:#fff">?</span><b style="font-size:13px">Ai đây?</b><span class="small nowrap" style="color:#D5DDF0;max-width:100%">${esc(hint(place) || '...')}</span>`}
-      <div class="blk" style="height:${h}px;background:${bg}">${place}</div></div>`;
     const owing = t.owing.map((o) => {
       const late = (o.state.code === 'not_opened' || o.state.code === 'opened') && o.state.days >= 1; // quá 1 ngày chưa trả
       const color = { agreed: '#8A5A00', claimed_paid: '#0F7A43' }[o.state.code] || (late ? '#7A1610' : 'var(--muted)');
@@ -49,20 +67,12 @@ S.track = {
         </div></div>`;
     }).join('');
     return `<div class="screen with-nav">
-      <div class="band">
-        <div class="row"><a href="#/" class="iconbtn" aria-label="Về trang chủ">${ico('back', 20)}</a>
-          <span class="grow col"><b class="d" style="font-size:24px">Kèo ${esc(t.title)}</b><span class="small" style="color:#D5DDF0">${dm(t.created)} · Tổng ${money(t.total)}</span></span>
-          <button class="iconbtn" data-act="shareAll" aria-label="Chia sẻ link cho mọi người">${ico('share', 18, 2.5)}</button></div>
-        <div class="row" style="justify-content:space-between;margin-top:14px;align-items:flex-end">
-          <span class="col"><span class="small" style="color:#D5DDF0">Đã thu</span><span class="money" style="font-size:28px;color:var(--yellow)" data-count="${t.collected}" ${from.collected != null ? `data-from="${from.collected}" data-delay="0"` : ''}>${money(t.collected)}</span></span>
-          <span class="col" style="align-items:flex-end"><span class="small" style="color:#D5DDF0">Còn</span><span class="money" style="font-size:22px;text-align:right" data-count="${t.remaining}" ${from.remaining != null ? `data-from="${from.remaining}" data-delay="0"` : ''}>${money(t.remaining)}</span></span>
-        </div>
-        <div class="seg-bar" style="margin-top:8px">${t.segments.map((s, i) => `<span style="flex:0 0 ${s.pct}%;background:${segColor(s, i)};${s.paid ? '' : 'background-image:repeating-linear-gradient(135deg,#fff 0 6px,#F3EDE0 6px 12px)'}" title="${esc(s.member)}">${esc(initial(s.member))}</span>`).join('')}</div>
-        ${p.q.get('moi') ? '<i hidden data-celebrate="big" data-celebrate-delay="300"></i>' : t.settled ? '<i hidden data-celebrate="small" data-celebrate-delay="700"></i>' : ''}
-        ${t.settled ? `<div class="row" style="margin-top:16px;justify-content:center">${mascot('100', 'width:90px', { cls: 'stamp' })}<b class="d" style="font-size:26px;color:var(--yellow)">Thu đủ rồi!</b></div>` : `
-        <h2 class="d center" style="margin:16px 0 8px;font-size:20px">Ai trả nhanh nhất?</h2>
-        <div class="podium">${podium(r2, 2, 70, 'var(--lblue)')}${podium(r1, 1, 98, 'var(--yellow)')}${podium(r3, 3, 52, '#fff')}</div>`}
-      </div>
+      ${trackBand(t, {
+        from: st.from,
+        left: `<a href="#/" class="iconbtn" aria-label="Về trang chủ">${ico('back', 20)}</a>`,
+        right: `<button class="iconbtn" data-act="shareAll" aria-label="Chia sẻ link cho mọi người">${ico('share', 18, 2.5)}</button>`,
+        celebrate: p.q.get('moi') ? 'big' : t.settled ? 'small' : '',
+      })}
       <div class="pad stack" style="margin-top:18px">
         ${t.owing.length ? `<div class="sec-title"><h2>Còn đang nợ</h2><span class="small muted">${t.owing.length} người</span></div>${owing}` : `<div class="card mint center" style="box-shadow:none"><b class="d" style="font-size:20px">Mọi người trả hết rồi</b><div class="small">Kèo này xong. Hẹn kèo sau!</div></div>`}
       </div>
@@ -154,10 +164,10 @@ S.recap = {
         ${r.bills ? `
         <div style="position:relative;height:176px">
           <span style="font-size:15px;font-weight:700">${esc(r.group.name)} đã đi</span>
-          <div class="d" style="font-size:72px;line-height:.95"><span data-count="${r.bills}" data-fmt="int" data-delay="250" data-dur="700">${r.bills}</span> kèo</div>
-          <div class="d rc-money" style="display:inline-block;margin-top:6px;background:var(--red);color:#fff;border:2.5px solid var(--ink);border-radius:14px;padding:2px 12px;font-size:28px;transform:rotate(-2deg)"><span data-count="${r.total}" data-delay="550" data-dur="900">${money(r.total)}</span></div>
-          <span style="display:block;margin-top:6px;font-size:13px;font-weight:600;max-width:180px">≈ ${r.teas} ly trà đào. Không ai cản nổi.</span>
-          ${mascot('chaytui', 'position:absolute;right:-10px;top:-10px;width:128px;transform:rotate(8deg)')}
+          <div class="d" style="font-size:clamp(50px,15.5vw,72px);line-height:.95"><span data-count="${r.bills}" data-fmt="int" data-delay="250" data-dur="700">${r.bills}</span> kèo</div>
+          <div class="d rc-money" style="display:inline-block;margin-top:6px;background:var(--red);color:#fff;border:2.5px solid var(--ink);border-radius:14px;padding:2px 12px;font-size:clamp(21px,6.6vw,28px);transform:rotate(-2deg)"><span data-count="${r.total}" data-delay="550" data-dur="900">${money(r.total)}</span></div>
+          <span style="display:block;margin-top:6px;font-size:13px;font-weight:600;max-width:min(180px,calc(100% - 128px))">≈ ${r.teas} ly trà đào. Không ai cản nổi.</span>
+          ${mascot('chaytui', 'position:absolute;right:-8px;top:-6px;width:clamp(100px,31vw,128px);transform:rotate(8deg)')}
         </div>
         <div style="position:relative;align-self:flex-start;max-width:100%;background:var(--navy);color:#fff;border:3px solid var(--ink);border-radius:18px;box-shadow:0 4px 0 var(--ink);padding:8px 16px;transform:rotate(-1.5deg)">
           <span style="display:block;font-size:11px;font-weight:700;color:var(--yellow-l);letter-spacing:.05em">DANH HIỆU NHÓM</span>

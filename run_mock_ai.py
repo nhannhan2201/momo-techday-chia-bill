@@ -82,7 +82,9 @@ def fake_parse(utterance: str, receipt: Receipt, members: list[str]) -> SplitPla
         elif m := re.search(r"(.+?)\s+cua\s+(.+)", s):
             for i in _items_matching(m.group(1), receipt):
                 plan[i] = who(m.group(2)) or members
-    return SplitPlan(assignments=[Assignment(index=i, participants=p) for i, p in plan.items() if p])
+    # câu có dấu hỏi thì AI giả hỏi lại (thử trạng thái "AI chưa chắc"), ví dụ: "Bia ai uống?"
+    questions = [q.strip().capitalize() + "?" for q in re.findall(r"([^.;\n?]+)\?", utterance or "")]
+    return SplitPlan(assignments=[Assignment(index=i, participants=p) for i, p in plan.items() if p], questions=questions)
 
 
 def fake_reminder(payer, member, amount, title, tone, days):

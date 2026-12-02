@@ -87,7 +87,7 @@ function homeView(d, overlay = '') {
         <h1 class="d" style="margin:0;font-size:38px">Chào ${esc(me.display)}!</h1>
         <p style="margin:6px 0 0;font-size:15px;font-weight:600;line-height:1.4">Tối nay đi kèo với ai đó?</p>
       </div>
-      ${mascot('lennao', 'position:absolute;right:6px;top:58px;width:150px;transform:rotate(6deg)', { poke: true })}
+      ${mascot('lennao', 'position:absolute;right:12px;top:58px;width:clamp(118px,37vw,150px);transform:rotate(6deg)', { poke: true })}
     </div>
     <div class="ticket">
       <div class="row" style="justify-content:space-between;padding-left:6px">
@@ -151,7 +151,7 @@ const homeAct = {
     const { id, owner, st } = el.dataset;
     if (owner) return go(`#/keo/${id}/${ownerStep(st)}`);
     const mine = (await api('/api/my/requests')).find((r) => r.bill_id === id);
-    if (mine) location.href = '/pay/' + mine.token;
+    if (mine) location.href = `/pay/${mine.token}?xem=keo`; // kèo người khác tạo: xem cả kèo, dòng của mình có nút Trả ngay
   },
 };
 S.home = { load: homeLoad, view: (d) => homeView(d), act: homeAct };
@@ -176,7 +176,7 @@ S.choThu = {
           </a>
           <div class="row" style="margin:8px 0 4px"><div class="bar grow"><i style="width:${k.progress}%"></i></div><b class="small">${k.progress}%</b></div>
           ${k.people.map((p) => `<div class="row" style="padding:6px 0;border-top:2px dashed var(--line2)">${av(p.member, 'sm')}
-            <span class="grow col"><b style="font-size:14px">${esc(p.member)} · ${money(p.missing)}</b>${stateChip(p.state)}</span>
+            <span class="grow col" style="min-width:0"><b style="font-size:14px">${esc(p.member)} · ${money(p.missing)}</b>${stateChip(p.state).replace('class="chip', 'class="chip sm')}</span>
             <button class="btn xs ${p.can_remind ? 'yellow' : ''}" data-act="remind" data-id="${k.bill_id}" data-m="${esc(p.member)}" ${p.can_remind ? '' : 'disabled'}>${p.can_remind ? 'Nhắc' : 'Đã nhắc'}</button></div>`).join('')}
         </div>`).join('') : '<div class="card flat empty" style="color:var(--muted)">Không ai nợ bạn cả. Ngon!</div>'}
         ${people ? `<button class="btn yellow full" data-act="remindAll">Nhắc khéo cả ${people} người</button>` : ''}

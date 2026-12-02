@@ -201,6 +201,12 @@ def tracking(bill_id: str, user: dict = Depends(current_user)):
     bill = _get_owned(bill_id, user)
     if bill["status"] != "requested":
         raise HTTPException(409, "Kèo chưa gửi yêu cầu nên chưa có gì để theo dõi")
+    return tracking_data(bill)
+
+
+def tracking_data(bill: dict) -> dict:
+    """Số liệu trang theo dõi kèo. Người tạo kèo xem đủ; trang "cả kèo" của người được chia (main.pay_board)
+    dùng lại rồi bỏ phần nhắc nợ."""
     now = _now()
     reqs = bill["requests"]
     to_collect = sum(r["amount"] for r in reqs)
@@ -235,6 +241,12 @@ def tracking(bill_id: str, user: dict = Depends(current_user)):
                 "can_remind": can_remind(r, now),
             }
             for r in reqs if _owed(r) > 0
+        ],
+        "payer": bill["payer"],
+        "people": [  # mọi người được chia, ai trả rồi ai chưa (trang cả kèo của người được chia)
+            {"member": r["member"], "amount": r["amount"], "missing": _owed(r), "paid": _owed(r) == 0,
+             "state": request_state(r, now)}
+            for r in reqs
         ],
     }
 
