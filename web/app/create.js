@@ -210,14 +210,6 @@ S.photos = {
 // ---------- 2c. kiểm tra món AI đọc được ----------
 const sumItems = (r) => r.items.reduce((s, it) => s + (+it.total || 0), 0);
 const extrasOf = (r) => (+r.vat || 0) + (+r.service_fee || 0) - (+r.discount || 0);
-// "đã gồm phí phục vụ và VAT, đã trừ giảm giá": nói rõ số tiền mỗi người gồm những gì
-function extrasNote(r) {
-  const plus = [(+r.service_fee || 0) > 0 && 'phí phục vụ', (+r.vat || 0) > 0 && 'VAT'].filter(Boolean);
-  const parts = [];
-  if (plus.length) parts.push('đã gồm ' + plus.join(' và '));
-  if ((+r.discount || 0) > 0) parts.push('đã trừ giảm giá');
-  return parts.join(', ');
-}
 function feeLabel(r) {
   const sub = sumItems(r), fee = +r.service_fee || 0, vat = +r.vat || 0;
   const pct = (part, base, word) => {
@@ -499,9 +491,20 @@ function markNames(text, names) {
   });
   return h;
 }
-function chipsFor(detail, nMembers) {
+function chipsFor(detail, nMembers, multi) {
   if (!detail) return '';
-  return detail.lines.map((l) => `<span class="chip ${l.share_den === 1 && nMembers > 1 ? 'Y' : ''}" style="font-size:12px;padding:1px 8px">${esc(shortName(l.name))} ${l.share_den === 1 && nMembers > 1 ? '(bao)' : fracText(l.share_num, l.share_den)}</span>`).join('');
+  return detail.lines.map((l) => `<span class="chip ${l.share_den === 1 && nMembers > 1 ? 'Y' : ''}" style="font-size:12px;padding:1px 8px">${multi && l.bill != null ? `<b>B${l.bill + 1}</b> ` : ''}${esc(shortName(l.name))} ${l.share_den === 1 && nMembers > 1 ? '(bao)' : fracText(l.share_num, l.share_den)}</span>`).join('');
+}
+// "Món 238.650 + phí 31.950 − giảm 0": số cuối cùng của từng người là tiền món cộng phí, VAT, trừ giảm giá, làm tròn
+function breakdown(det) {
+  if (!det) return '';
+  const fees = det.fees != null ? det.fees : Math.max(0, det.extras), disc = det.discount || 0, rnd = det.rounding || 0;
+  if (!fees && !disc && !rnd) return '';
+  const parts = [`món ${plainMoney(det.subtotal)}`];
+  if (fees) parts.push(`+ phí/VAT ${plainMoney(fees)}`);
+  if (disc) parts.push(`− giảm giá ${plainMoney(disc)}`);
+  if (rnd) parts.push(`${rnd > 0 ? '+' : '−'} làm tròn ${plainMoney(Math.abs(rnd))}`);
+  return `<div class="small muted" style="margin-top:2px">${parts.join(' ')}</div>`;
 }
 S.voice = {
   load: async (p) => api(`/api/bills/${p.id}`),
@@ -521,7 +524,6 @@ S.voice = {
   view: (b, st) => {
     const said = b.utterance && b.utterance.trim().toLowerCase() !== 'chia đều';
     const res = b.result, n = b.members.length;
-    const hasExtras = !!b.receipt && extrasOf(b.receipt) !== 0;
     const wave = Array.from({ length: 30 }, (_, i) => `<i style="height:${8 + ((i * 37) % 22)}px;animation-delay:${(i % 7) * 0.08}s"></i>`).join('');
     return `<div class="screen with-bar">
       ${topBar('Nói cách chia', `#/keo/${b.id}/nguoi`, 'Bước 2/3')}
@@ -536,15 +538,13 @@ S.voice = {
         ${b.status === 'needs_clarification' ? bubble(`<b>Mình chưa chắc chỗ này:</b><br>${b.questions.map(esc).join('<br>')}<br>Nói lại hoặc gõ lại cách chia giúp mình nha.`, 'warn') : ''}
         <div class="row" style="justify-content:space-between;align-items:baseline"><h2 class="d" style="margin:0;font-size:22px">Mình hiểu vậy nè</h2>
           <button class="linkbtn" data-act="type">${ico('keyboard', 16, 2.3)} Gõ chữ</button></div>
-        ${st.splitting ? bubble('<span class="typing"><i></i><i></i><i></i></span> Mình đang hiểu cách chia...') : res ? `<div class="stack ${st.fresh ? 'fresh' : ''}" style="gap:14px">` + b.members.map((m) => {
+        ${st.splitting ? bubble('<span class="typing"><i></i><i></i><i></i></span> Mình đang hiểu cách chia...') : res ? (b.plan && b.plan.understanding ? bubble(`<b>Mình hiểu là:</b> ${esc(b.plan.understanding)}`) : '') + `<div class="stack ${st.fresh ? 'fresh' : ''}" style="gap:14px">` + b.members.map((m) => {
           const det = res.details && res.details[m];
-          // số lớn là tiền thật phải trả (đã trừ giảm giá, cộng phí, VAT), khớp với bước chốt sổ
-          const extra = hasExtras && det ? `<span class="small muted" style="display:block;margin-top:1px">Tiền món ${money(det.subtotal)} · ${det.extras < 0 ? 'giảm' : 'phí, VAT'} ${det.extras < 0 ? '−' : '+'}${money(Math.abs(det.extras))}</span>` : '';
           return `<div class="card flat person"><span>${av(m)}</span><div class="grow" style="min-width:0">
             <div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px"><b style="font-size:15px;min-width:0;overflow-wrap:anywhere">${esc(m)}${m === b.payer ? ' <span class="chip">bạn · trả quán</span>' : ''}</b><span class="money" style="font-size:18px;white-space:nowrap">${money(res.per_person[m])}</span></div>
-            ${extra}
-            <div class="chips">${chipsFor(det, n) || '<span class="small muted">Không chia món nào</span>'}</div></div></div>`;
-        }).join('') + `</div><p class="small muted center" style="margin:0">${hasExtras ? `Số trên là tiền mỗi người trả, ${esc(extrasNote(b.receipt))}.` : 'Số trên là tiền mỗi người trả.'}</p>` : '<div class="empty">Giữ nút micro để nói cách chia nha</div>'}
+            ${breakdown(det)}
+            <div class="chips">${chipsFor(det, n, (b.bills || []).length > 1) || '<span class="small muted">Không chia món nào</span>'}</div></div></div>`;
+        }).join('') + `</div><p class="small muted center" style="margin:0">Số trên là tiền cuối cùng mỗi người chuyển: đã cộng phí, VAT và trừ giảm giá.</p>` : '<div class="empty">Giữ nút micro để nói cách chia nha</div>'}
       </div>
       <div class="actbar">
         <span class="col" style="align-items:center;gap:4px"><button class="mic" id="mic" aria-label="Giữ để nói">${ico('mic', 30, 2.5)}</button>
@@ -702,7 +702,7 @@ S.confirm = {
         <div class="receipt">
           <button class="linkbtn" data-act="rename" style="display:flex;color:var(--muted);font-size:12px;font-weight:800;letter-spacing:.06em;padding-right:90px;text-align:left" aria-label="Đổi tên kèo">KÈO ${esc((bill.title || 'chưa đặt tên').toUpperCase())} · ${dm(bill.created)} ✎</button>
           <div class="money" style="font-size:40px;margin-top:2px"><span data-count="${r.total}" data-delay="350" data-dur="900">${money(r.total)}</span></div>
-          <div class="small muted" style="margin-bottom:8px;max-width:240px">${ex ? `Chia theo phần ăn, ${esc(extrasNote(bill.receipt))}` : 'Chia theo phần ăn của từng người'}</div>
+          <div class="small muted" style="margin-bottom:8px;max-width:240px">${(+bill.receipt.discount ? 'Đã trừ giảm giá' + (+bill.receipt.vat || +bill.receipt.service_fee ? ', gồm phí và VAT' : '') + ', chia theo phần ăn' : ex ? 'Đã gồm phí phục vụ và VAT, chia theo phần ăn' : 'Chia theo phần ăn của từng người')}</div>
           ${bill.members.map((m, i) => `<div class="prow" style="--i:${i}">${av(m, 'sm')}<span class="grow col"><b style="font-size:14px">${esc(m)}${m === bill.payer ? ' (bạn)' : ''}</b>
             <span class="small muted nowrap">${m === bill.payer ? 'Đã trả quán · gồm làm tròn' : esc(describe(r.details && r.details[m] && r.details[m].lines)) || '—'}</span></span>
             <span class="money" style="font-size:19px">${money(r.per_person[m])}</span></div>`).join('')}

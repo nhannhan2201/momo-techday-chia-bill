@@ -21,9 +21,9 @@ def w(tmp_path, monkeypatch):
     monkeypatch.delenv("DEMO_MODE", raising=False)
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(llm, "ocr_receipt", lambda path: RECEIPT)
-    monkeypatch.setattr(llm, "transcribe", lambda path, members=None: "chia đều")
+    monkeypatch.setattr(llm, "transcribe", lambda path, members=None, **kw: "chia đều")
     # mặc định model hiểu câu chia trả về "chia đều"; test nào cần cách chia khác thì tự thay
-    monkeypatch.setattr(llm, "parse_split", lambda u, r, m: SplitPlan())
+    monkeypatch.setattr(llm, "parse_split", lambda u, r, m, **kw: SplitPlan())
     from app.main import app
 
     def user(name, display):

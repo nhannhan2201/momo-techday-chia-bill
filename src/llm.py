@@ -9,7 +9,7 @@ from pathlib import Path
 
 from openai import OpenAI
 
-from . import config, prompts
+from . import config, prompts, rules
 from .schemas import Receipt, SplitPlan
 
 
@@ -79,9 +79,63 @@ def ocr_receipt(image_paths: str | list[str]) -> Receipt:
     return _chat_json("read_receipt", config.OCR_MODEL, messages, {"images": paths}, Receipt)
 
 
-def transcribe(audio_path: str, members: list[str] | None = None) -> str:
-    """Nghe audio ra chữ. Nếu có danh sách thành viên thì gợi ý tên cho model; nếu nhà cung cấp
-    không nhận gợi ý thì tự thử lại không có gợi ý."""
+def asr_provider() -> str:
+    """'elevenlabs' hoặc 'openai' (endpoint tương thích OpenAI như ViLao). ASR_PROVIDER trống thì
+    tự chọn ElevenLabs khi đã điền ELEVENLABS_API_KEY."""
+    p = config.ASR_PROVIDER.strip().lower()
+    if p in ("elevenlabs", "openai"):
+        return p
+    return "elevenlabs" if config.ELEVENLABS_API_KEY else "openai"
+
+
+def transcribe(audio_path: str, members: list[str] | None = None, terms: list[str] | None = None,
+               provider: str | None = None) -> str:
+    """Nghe audio ra chữ. `members` (tên người) và `terms` (tên món...) dùng để gợi ý cho model.
+    Nhà cung cấp không nhận gợi ý thì tự thử lại không có gợi ý."""
+    if (provider or asr_provider()) == "elevenlabs":
+        return _transcribe_elevenlabs(audio_path, list(members or []) + list(terms or []))
+    return _transcribe_openai(audio_path, members)
+
+
+ELEVENLABS_URL = "https://api.elevenlabs.io/v1/speech-to-text"
+
+
+def _transcribe_elevenlabs(audio_path: str, keyterms: list[str]) -> str:
+    """ElevenLabs Scribe (POST /v1/speech-to-text, header xi-api-key). `keyterms` giúp nghe đúng tên người, tên món
+    (ElevenLabs tính thêm 20% phí cho lần gọi có keyterms). Đặt ELEVENLABS_KEYTERMS=0 để tắt."""
+    import httpx
+
+    config.require("ELEVENLABS_API_KEY")
+    model = config.ELEVENLABS_MODEL
+    started = time.time()
+    terms = rules.clean_terms(keyterms) if config.ELEVENLABS_KEYTERMS else []
+    log_in = {"audio": audio_path, "provider": "elevenlabs", "keyterms": terms}
+    mime = mimetypes.guess_type(audio_path)[0] or "application/octet-stream"
+    last_err = None
+    for use_terms in ([True, False] if terms else [False]):
+        data: dict = {"model_id": model, "language_code": config.ELEVENLABS_LANGUAGE, "tag_audio_events": "false"}
+        if use_terms:
+            data["keyterms"] = terms  # httpx gửi danh sách thành nhiều trường "keyterms" lặp lại
+        try:
+            with open(audio_path, "rb") as f:
+                r = httpx.post(
+                    ELEVENLABS_URL, headers={"xi-api-key": config.ELEVENLABS_API_KEY}, data=data,
+                    files={"file": (Path(audio_path).name, f, mime)}, timeout=90,
+                )
+            if r.status_code >= 400:
+                raise RuntimeError(f"HTTP {r.status_code}: {r.text[:300]}")
+            text = (r.json().get("text") or "").strip()
+            _log("transcribe", f"elevenlabs/{model}", {**log_in, "used_keyterms": use_terms}, out=text, started=started)
+            return text
+        except Exception as e:  # noqa: BLE001
+            last_err = e
+            if "HTTP 401" in str(e) or "HTTP 403" in str(e):
+                break  # sai key hoặc hết lượt: thử lại không gợi ý cũng vô ích
+    _log("transcribe", f"elevenlabs/{model}", log_in, error=str(last_err), started=started)
+    raise RuntimeError(f"transcribe (ElevenLabs) lỗi: {last_err}") from last_err
+
+
+def _transcribe_openai(audio_path: str, members: list[str] | None = None) -> str:
     config.require("ASR_MODEL", "BASE_URL")
     started = time.time()
     hint = f"Tên người trong nhóm: {', '.join(members)}." if members else None
@@ -103,13 +157,32 @@ def transcribe(audio_path: str, members: list[str] | None = None) -> str:
     raise RuntimeError(f"transcribe lỗi: {last_err}") from last_err
 
 
-def parse_split(utterance: str, receipt: Receipt, members: list[str]) -> SplitPlan:
+def parse_payload(utterance: str, receipt: Receipt, members: list[str], speaker: str | None = None) -> dict:
+    """Dữ liệu gửi cho model hiểu câu chia. Kèo nhiều bill thì mỗi món ghi rõ thuộc bill số mấy (đếm từ 1)."""
+    multi = len(receipt.parts) > 1 and all(it.bill is not None for it in receipt.items)
+    items = []
+    for i, it in enumerate(receipt.items):
+        row = {"index": i, "name": it.name, "total": it.total}
+        if multi:
+            row["bill"] = it.bill + 1
+        items.append(row)
+    payload: dict = {"items": items}
+    if multi:
+        payload["bills"] = [
+            {"bill": b + 1, "name": p.name or f"Bill {b + 1}", "store": p.store,
+             "items": [i for i, it in enumerate(receipt.items) if it.bill == b]}
+            for b, p in enumerate(receipt.parts)
+        ]
+    payload["members"] = members
+    if speaker:
+        payload["speaker"] = speaker
+    payload["utterance"] = utterance
+    return payload
+
+
+def parse_split(utterance: str, receipt: Receipt, members: list[str], speaker: str | None = None) -> SplitPlan:
     config.require("PARSE_MODEL")
-    payload = {
-        "items": [{"index": i, "name": it.name, "total": it.total} for i, it in enumerate(receipt.items)],
-        "members": members,
-        "utterance": utterance,
-    }
+    payload = parse_payload(utterance, receipt, members, speaker)
     messages = [
         {"role": "system", "content": prompts.PARSE_SYSTEM},
         {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},

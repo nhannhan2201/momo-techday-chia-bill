@@ -108,7 +108,8 @@ Ghi chú:
 
 `src/calc.py`, không có AI trong khâu này:
 - Chia từng món theo người (đều, hoặc theo **số phần** `weights`, ví dụ "An ăn gấp đôi Bình"; "bao hết" = một người chịu cả món).
-- VAT, phí phục vụ, giảm giá chia theo tỷ lệ phần món của từng người (ai ăn nhiều chịu phí nhiều hơn).
+- VAT, phí phục vụ, giảm giá chia theo tỷ lệ phần món của từng người (ai ăn nhiều chịu phí nhiều hơn). Kèo nhiều bill: phí và giảm giá của bill nào chỉ chia cho người có món trong bill đó.
+- Số tiền hiện cho người dùng luôn là **số cuối cùng** (đã cộng phí, VAT, trừ giảm giá, làm tròn). `details` tách riêng `subtotal` (tiền món), `fees`, `discount`, `rounding`.
 - Khi truyền `payer` (người trả quán): mọi người khác **làm tròn đến 100đ**, người trả quán **gánh phần lẻ**, tổng vẫn khớp từng đồng.
 - `result.details[tên]` cho từng người: tiền món, phần phí/VAT/làm tròn, và danh sách dòng "món, số phần (ví dụ 1/5), số tiền". Dùng để hiện chip "Lẩu ⅕" ở màn 3 và bảng chi tiết ở màn 6.
 - Test bằng đúng số liệu kèo "Lẩu Thái" của đặc tả (Minh 270.600, Huy 412.900, Thảo 169.100, Nam 124.200): `tests/test_calc.py`.
@@ -116,6 +117,17 @@ Ghi chú:
 ## Kèo gồm nhiều bill, nhiều ảnh
 
 `POST /api/bills` nhận nhiều trường `image` và `bill_of` (số thứ tự bill của từng ảnh, ví dụ `0,0,1` = hai ảnh đầu cùng một bill, ảnh thứ ba là bill thứ hai). Mỗi bill gọi OCR một lần (nhiều ảnh gửi chung, model gộp và không đếm trùng dòng chụp chồng). Bản ghi có `bills` (từng bill) và `receipt` (đã gộp, món đánh số liên tục; đây là nguồn đúng khi hiển thị và sửa). Mỗi món có `confidence` (0 đến 1): dưới 0,7 thì app nên hiện "AI chưa chắc". Thêm trường `title` để đặt tên kèo.
+
+Mỗi món trong `receipt` gộp có `bill` (bill thứ mấy, từ 0) và `receipt.parts` giữ phí/giảm giá của từng bill. Nhờ vậy AI biết món nào thuộc bill nào và hiểu được "Nam trả bill 1, bill 2 trừ Nam chia đều", "bill trà sữa của Khánh", "bill cuối tôi trả". Kèo nhiều bill lưu từ trước khi có trường này được gộp lại tự động lúc chia lại.
+
+## Hiểu câu chia: luật và cách kiểm tra
+
+Kết quả AI (`SplitPlan`) có 4 tầng, máy áp dụng theo thứ tự ưu tiên: `assignments` (món cụ thể) > `bills` (cả một bill) > `rest` ("còn lại", mọi món chưa nhắc) > cả nhóm. AI còn trả `understanding`: một câu nói lại cách hiểu, hiện ở màn "Nói cách chia" để người dùng soát.
+
+- **Người nói** (người trả quán) được gửi cho AI: "tôi, mình, tao, em..." là người này. Trước đây "Nam trả bia, còn lại tôi trả" bị chia đều.
+- **Luật soát sau AI** (`src/rules.py`, không dùng AI): câu nhắc bill không có trong kèo; nhắc "bill 2" mà AI không gán gì cho bill 2; câu có chia riêng cho người cụ thể mà AI lại ra "chia đều tất cả". Gặp các trường hợp này app hỏi lại thay vì chia sai.
+- **Gợi ý cho model giọng nói**: tên người và tên món được gửi kèm (ElevenLabs `keyterms`).
+- **Bộ ca khó** `samples/cases_rules.json` (16 câu: nhiều bill, "còn lại", "tôi", "bin" thay cho "bill", "ăn" thay cho "An"...). Chạy `python run_rules.py` (chỉ gọi model hiểu câu, không đọc ảnh). Với DeepSeek: code cũ đúng 6/16 (sai 4, hỏi lại 6), code mới đúng 48/48 qua 3 lượt chạy. Gặp câu nào app hiểu sai thì thêm vào file này.
 
 ## API (web app và app di động dùng chung)
 
@@ -177,13 +189,40 @@ Cập nhật lần cuối khi hoàn thành bước API. Kế hoạch gốc có 1
 4. **Dùng số liệu kèo Lẩu Thái** (đặc tả mục 6) cho tài khoản demo và video, để ảnh trên slide khớp với app. Số tiền luôn lấy từ backend, đừng tự tính ở app.
 5. **Giữ demo ổn định**: bật `DEMO_MODE=1` để có nút "Mô phỏng đã chuyển" (giám khảo không chuyển tiền thật được) và nói rõ điều này trong tài liệu nộp. Tên người ngắn dễ bị nghe sai nên thu âm demo ở nơi yên tĩnh.
 6. **Điểm rủi ro cần thử sớm**: (a) QR do app tạo có hiện đúng số tiền và nội dung trên app ngân hàng/MoMo thật không, (b) webhook SePay/Casso (viết theo tài liệu, chưa thử thật), (c) FCM nếu muốn thông báo đẩy. Thiếu thời gian thì ưu tiên (a); (b) có thể thay bằng nút "Đã nhận" xác nhận tay đã có sẵn.
-7. **Trước khi nộp**: chạy `python -m pytest -q` (88 test, không cần key) và `python run_batch.py data/cases_text.json` / `data/cases_audio.json` (cần key, tốn rất ít tiền), kiểm tra `logs/tool_calls.jsonl` ghi đủ các lần gọi model.
+7. **Trước khi nộp**: chạy `python -m pytest -q` (106 test, không cần key), `python run_rules.py` và `python run_batch.py data/cases_text.json` / `data/cases_audio.json` (cần key, tốn rất ít tiền), kiểm tra `logs/tool_calls.jsonl` ghi đủ các lần gọi model.
 8. **Cộng tác trên git**: mỗi người một nhánh, không làm trực tiếp trên `main`. Nhánh `Khanh` chứa phần backend; nhánh `nam-web-ui` làm tiếp từ `Khanh` (web app và phần backend còn thiếu). Mở Pull Request để xem và gộp.
+
+## Giọng nói bằng ElevenLabs (tùy chọn)
+
+Điền `ELEVENLABS_API_KEY=` trong `.env` là app dùng ElevenLabs Scribe thay cho `ASR_MODEL` (không cần sửa gì khác). Muốn quay về model cũ: `ASR_PROVIDER=openai`. Tùy chọn: `ELEVENLABS_MODEL` (mặc định `scribe_v3`), `ELEVENLABS_LANGUAGE` (mặc định `vi`), `ELEVENLABS_KEYTERMS=0` để tắt gợi ý tên (gợi ý làm ElevenLabs tính thêm 20% phí). Nếu ElevenLabs từ chối gợi ý, code tự gọi lại không gợi ý. Gọi thẳng `POST https://api.elevenlabs.io/v1/speech-to-text` bằng `httpx`, không thêm thư viện.
+
+So sánh với model cũ trên cùng file ghi âm (cần cả hai key):
+
+```bash
+python run_asr_compare.py                       # 6 file trong data/voice
+python run_asr_compare.py my_voice/answers.json # bộ ghi âm thật của nhóm (định dạng ghi ở đầu file script)
+ELEVEN_MODELS=scribe_v2,scribe_v3 python run_asr_compare.py
+```
+
+Bảng cuối có WER (tỉ lệ từ sai), số tên nghe đúng, và quan trọng nhất là số ca **chia ra đúng tiền**. 6 file có sẵn là giọng đọc rõ ràng nên chưa đủ để kết luận: nên ghi thêm vài câu thật trên điện thoại, có tiếng ồn, có tên ngắn (An, Chi) và nói "bill 1, bill 2".
+
+Kết quả ngày 02/12/2026 trên 6 file `data/voice` (hiểu câu chia bằng DeepSeek):
+
+| Model giọng nói | WER | WER bỏ dấu | Tên nghe đúng | Chia đúng tiền | Giây/câu |
+|---|---|---|---|---|---|
+| Grok STT (cũ) | 3,4% | 1,7% | 21/24 | 6/6 | 5,5 |
+| ElevenLabs scribe_v2 + gợi ý tên | 3,2% | 2,6% | 24/24 | 6/6 | 1,8 |
+| ElevenLabs scribe_v2 không gợi ý | 5,3% | 2,6% | 20/24 | 6/6 | 1,6 |
+| **ElevenLabs scribe_v3 + gợi ý tên** (mặc định) | **1,2%** | **0%** | 23/24 | 6/6 | **1,2** |
+| ElevenLabs scribe_v3 không gợi ý | 1,2% | 0% | 23/24 | 6/6 | 1,3 |
+
+Grok nghe "An" thành "ăn", "Bình" thành "mình", "chia" thành "chi"; ElevenLabs có gợi ý tên thì nghe đúng tên gần hết. Lần chạy đầu scribe_v3 có một ca AI hỏi lại ("bốn người ăn: Bình, Chi, Dũng"), đã thêm luật vào prompt nên lần chạy sau đúng cả 6. WER của bản có gợi ý hơi cao hơn vì model chép "trà đào" thành tên đầy đủ trên hóa đơn "Trà đào cam sả" (không ảnh hưởng chia tiền).
 
 ## Kiểm thử
 
 ```bash
-python -m pytest -q                       # 88 test: tính tiền, API, luồng web từng bước, VietQR, đối soát (không cần key)
+python -m pytest -q                       # 106 test: tính tiền, API, luồng web từng bước, VietQR, đối soát, luật chia (không cần key)
+python run_rules.py                       # 16 câu chia khó, chỉ gọi model hiểu câu
 python run_batch.py data/cases_text.json  # 12 ca: ảnh + câu chữ
 python run_batch.py data/cases_audio.json # 12 ca: ảnh + giọng nói
 ```

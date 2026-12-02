@@ -49,7 +49,7 @@ def fake_ocr(image_paths):
     return _receipt(FOOD, "Lẩu Thái") if first == 0 else _receipt(DRINKS)
 
 
-def fake_transcribe(audio_path, members=None):
+def fake_transcribe(audio_path, members=None, **kw):
     time.sleep(DELAY / 2)
     return SAMPLE
 
@@ -62,7 +62,7 @@ def _items_matching(words: str, receipt: Receipt) -> list[int]:
     return [i for i, it in enumerate(receipt.items) if any(k in norm(it.name) for k in keys)]
 
 
-def fake_parse(utterance: str, receipt: Receipt, members: list[str]) -> SplitPlan:
+def fake_parse(utterance: str, receipt: Receipt, members: list[str], **kw) -> SplitPlan:
     time.sleep(DELAY / 2)
     by = {norm(m).split(" (")[0]: m for m in members}
     who = lambda s: [by[k] for k in by if re.search(rf"(^|\s){re.escape(k)}($|\s)", norm(s))]  # noqa: E731

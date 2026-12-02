@@ -309,12 +309,25 @@ def _calc_opts(owner: str) -> dict:
     return {"round_to": 100 if st.get("round", True) else 1, "extras_by_share": st.get("fee_by_share", True)}
 
 
+def _receipt_of(bill: dict) -> Receipt:
+    """Hóa đơn gộp của kèo. Kèo nhiều bill tạo trước khi có `Item.bill` thì gộp lại từ từng bill
+    (nếu món vẫn khớp) để AI biết món nào thuộc bill nào và phí của bill nào chia riêng."""
+    r = Receipt(**bill["receipt"])
+    parts = bill.get("bills") or []
+    if len(parts) > 1 and any(it.bill is None for it in r.items):
+        m = pipeline.merge_receipts([Receipt(**b["receipt"]) for b in parts], [b.get("name", "") for b in parts])
+        if [(i.name, i.total) for i in m.items] == [(i.name, i.total) for i in r.items]:
+            bill["receipt"] = m.model_dump()
+            return m
+    return r
+
+
 def _split_and_save(bill: dict) -> dict:
     if len(bill["members"]) < 2:
         raise HTTPException(409, "Hãy chọn người đi kèo trước khi chia")
     try:
         out = pipeline.split_bill(
-            Receipt(**bill["receipt"]), bill["utterance"], bill["members"], payer=bill["payer"], **_calc_opts(bill["owner"])
+            _receipt_of(bill), bill["utterance"], bill["members"], payer=bill["payer"], **_calc_opts(bill["owner"])
         )
     except Exception as e:  # noqa: BLE001
         raise HTTPException(502, f"Không hiểu được câu chia: {e}") from e
@@ -628,7 +641,7 @@ def update_receipt(bill_id: str, body: ReceiptBody, user: dict = Depends(current
         name = (body.names[i] if body.names and i < len(body.names) else "") or (old[i]["name"] if i < len(old) else f"Bill {i + 1}")
         new_bills.append({"name": name.strip()[:40], "images": old[i]["images"] if i < len(old) else [], "receipt": r.model_dump()})
     bill["bills"] = new_bills
-    bill["receipt"] = pipeline.merge_receipts(list(body.bills)).model_dump()
+    bill["receipt"] = pipeline.merge_receipts(list(body.bills), [b["name"] for b in new_bills]).model_dump()
     _reset_split(bill)
     store.save(bill)
     return _view(bill)
@@ -720,7 +733,8 @@ def split_by_voice(bill_id: str, audio: UploadFile = File(...), user: dict = Dep
     bill = _get_draft(bill_id, user)
     path = _save_upload(bill_id, audio, AUD_EXT, "audio", int(time.time() * 1000))
     try:
-        text = (llm.transcribe(path, bill["members"]) or "").strip()
+        items = [it["name"] for it in (bill.get("receipt") or {}).get("items", [])]
+        text = (llm.transcribe(path, bill["members"], terms=items) or "").strip()
     except Exception as e:  # noqa: BLE001
         raise HTTPException(502, f"Không nghe được giọng nói: {e}") from e
     if not text:

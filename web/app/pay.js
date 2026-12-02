@@ -22,7 +22,11 @@ function payLines(detail) {
     const how = g.den === 1 ? 'bạn bao' : g.num === 1 ? `chia ${g.den}` : `${g.num}/${g.den} phần`;
     return { name: `${names} (${how})`, amount: g.amount };
   });
-  if (detail.extras) out.push({ name: detail.extras > 0 ? 'Phí phục vụ + VAT' : 'Giảm giá', amount: detail.extras });
+  if (detail.fees != null) { // bản mới: tách phí, giảm giá, làm tròn
+    if (detail.fees) out.push({ name: 'Phí phục vụ + VAT', amount: detail.fees });
+    if (detail.discount) out.push({ name: 'Giảm giá', amount: -detail.discount });
+    if (detail.rounding) out.push({ name: 'Làm tròn', amount: detail.rounding });
+  } else if (detail.extras) out.push({ name: detail.extras > 0 ? 'Phí phục vụ + VAT' : 'Giảm giá', amount: detail.extras });
   return out;
 }
 

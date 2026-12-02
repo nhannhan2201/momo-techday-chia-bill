@@ -19,8 +19,8 @@ def app_(tmp_path, monkeypatch):
     monkeypatch.setenv("DEMO_MODE", "1")
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(llm, "ocr_receipt", lambda path: FOOD)
-    monkeypatch.setattr(llm, "transcribe", lambda path, members=None: "Hùng bao bia")
-    monkeypatch.setattr(llm, "parse_split", lambda u, r, m: SplitPlan(
+    monkeypatch.setattr(llm, "transcribe", lambda path, members=None, **kw: "Hùng bao bia")
+    monkeypatch.setattr(llm, "parse_split", lambda u, r, m, **kw: SplitPlan(
         assignments=[Assignment(index=1, participants=["Hùng"])] if "bia" in u else []))
     monkeypatch.setattr(llm, "write_reminder", lambda *a, **k: "nhắc nhẹ nè")
     from app.main import app

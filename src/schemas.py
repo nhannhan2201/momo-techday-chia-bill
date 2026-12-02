@@ -15,11 +15,21 @@ def to_int(v):
     return int(digits) if digits not in ("", "-") else None
 
 
+def _positive_weights(v) -> dict[str, int]:
+    out = {}
+    for name, w in (v or {}).items():
+        n = to_int(w)
+        if n and n > 0:
+            out[str(name)] = n
+    return out
+
+
 class Item(BaseModel):
     name: str
     qty: int = 1
     total: int  # thành tiền của dòng này
     confidence: Optional[float] = None  # 0..1, AI tự đánh giá độ chắc chắn khi đọc dòng này; thấp thì app hiện "AI chưa chắc"
+    bill: Optional[int] = None  # món thuộc bill thứ mấy trong kèo (từ 0). None = kèo chỉ có một bill
 
     @field_validator("total", mode="before")
     @classmethod
@@ -45,6 +55,26 @@ class Item(BaseModel):
         return to_int(v) or 1
 
 
+class BillPart(BaseModel):
+    """Phí, VAT, giảm giá riêng của một bill khi kèo gồm nhiều bill (mỗi bill tính phí trên món của chính nó)."""
+    name: str = ""
+    store: Optional[str] = None
+    vat: int = 0
+    service_fee: int = 0
+    discount: int = 0
+    total: Optional[int] = None
+
+    @field_validator("vat", "service_fee", "discount", mode="before")
+    @classmethod
+    def _extras(cls, v):
+        return to_int(v) or 0
+
+    @field_validator("total", mode="before")
+    @classmethod
+    def _total(cls, v):
+        return to_int(v)
+
+
 class Receipt(BaseModel):
     items: list[Item]
     store: Optional[str] = None  # tên quán in trên hóa đơn (nếu đọc được), dùng làm tên kèo mặc định
@@ -52,6 +82,7 @@ class Receipt(BaseModel):
     service_fee: int = 0
     discount: int = 0  # số dương, sẽ được trừ đi
     total: Optional[int] = None  # tổng thanh toán in trên hóa đơn
+    parts: list[BillPart] = Field(default_factory=list)  # chỉ có khi gộp nhiều bill: phí từng bill, theo thứ tự Item.bill
 
     @field_validator("vat", "service_fee", "discount", mode="before")
     @classmethod
@@ -75,12 +106,35 @@ class Assignment(BaseModel):
     @field_validator("weights", mode="before")
     @classmethod
     def _weights(cls, v):
-        out = {}
-        for name, w in (v or {}).items():
-            n = to_int(w)
-            if n and n > 0:
-                out[str(name)] = n
-        return out
+        return _positive_weights(v)
+
+    @model_validator(mode="after")
+    def _fill_participants(self):
+        for name in self.weights:
+            if name not in self.participants:
+                self.participants.append(name)
+        return self
+
+
+class BillRule(BaseModel):
+    """Cả bill số `bill` (đếm từ 1, như người dùng nói "bill 1", "bill 2") chia cho `participants`.
+    Món nào có Assignment riêng thì Assignment thắng."""
+    bill: int
+    participants: list[str] = Field(default_factory=list)
+    weights: dict[str, int] = Field(default_factory=dict)
+
+    @field_validator("bill", mode="before")
+    @classmethod
+    def _bill(cls, v):
+        n = to_int(v)
+        if n is None:
+            raise ValueError("thiếu số thứ tự bill")
+        return n
+
+    @field_validator("weights", mode="before")
+    @classmethod
+    def _weights(cls, v):
+        return _positive_weights(v)
 
     @model_validator(mode="after")
     def _fill_participants(self):
@@ -91,8 +145,23 @@ class Assignment(BaseModel):
 
 
 class SplitPlan(BaseModel):
+    """Thứ tự ưu tiên khi quyết định một món chia cho ai:
+    assignments (món cụ thể) > bills (cả một bill) > rest ("còn lại", mọi món chưa nhắc tới) > cả nhóm."""
+    understanding: str = ""  # AI tóm tắt lại cách hiểu bằng một câu, để người dùng kiểm tra
     assignments: list[Assignment] = Field(default_factory=list)
+    bills: list[BillRule] = Field(default_factory=list)
+    rest: list[str] = Field(default_factory=list)  # người chia những món "còn lại"; trống = cả nhóm
     questions: list[str] = Field(default_factory=list)
+
+    @field_validator("understanding", mode="before")
+    @classmethod
+    def _understanding(cls, v):
+        return str(v or "").strip()
+
+    @field_validator("rest", mode="before")
+    @classmethod
+    def _rest(cls, v):
+        return [str(x) for x in (v or [])]
 
 
 class ShareLine(BaseModel):
@@ -102,11 +171,15 @@ class ShareLine(BaseModel):
     share_num: int
     share_den: int
     amount: int
+    bill: Optional[int] = None  # món thuộc bill thứ mấy (từ 0), None = kèo một bill
 
 
 class PersonDetail(BaseModel):
     subtotal: int  # tiền món (chưa gồm phí, VAT, giảm giá, làm tròn)
-    extras: int  # phí, VAT, giảm giá và phần làm tròn đã cộng vào
+    extras: int  # phí, VAT, giảm giá và phần làm tròn đã cộng vào (= fees - discount + rounding)
+    fees: int = 0  # phần phí phục vụ + VAT
+    discount: int = 0  # phần giảm giá được trừ (số dương)
+    rounding: int = 0  # phần làm tròn (người trả quán gánh phần lẻ)
     lines: list[ShareLine] = Field(default_factory=list)
 
 
