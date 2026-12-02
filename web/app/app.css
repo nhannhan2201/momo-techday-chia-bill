@@ -163,7 +163,7 @@ textarea.input { height: auto; min-height: 84px; padding: 10px 14px; line-height
 .camsheet { background: var(--cream); color: var(--ink); border-top: 3px solid var(--ink); border-radius: 26px 26px 0 0; padding: 14px 20px calc(18px + env(safe-area-inset-bottom)); margin-top: 14px; }
 .shutter { width: 86px; height: 86px; border-radius: 43px; background: #fff; border: 3px solid var(--ink); box-shadow: 0 4px 0 var(--ink); display: flex; align-items: center; justify-content: center; padding: 0; }
 .shutter i { width: 62px; height: 62px; border-radius: 31px; background: var(--yellow); border: 3px solid var(--ink); display: block; }
-.thumbs { display: flex; gap: 6px; overflow-x: auto; }
+.thumbs { display: flex; gap: 6px; overflow-x: auto; min-height: 56px; } /* giữ chỗ sẵn để khung ngắm không co lại khi có ảnh */
 .thumbs img { width: 44px; height: 56px; object-fit: cover; border-radius: 8px; border: 2px solid var(--ink); }
 
 /* ---------- ảnh trong bill ---------- */
