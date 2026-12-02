@@ -42,13 +42,6 @@
 #app.in .nav a.on svg { animation: m-tab .55s .1s var(--ease-spring) both; }
 @keyframes m-tab { 0% { transform: scale(.6) translateY(4px); } 60% { transform: scale(1.2) translateY(-3px); } 100% { transform: none; } }
 
-/* Chờ thu, Đang nợ: thẻ bung xuống phủ lên trang chủ */
-#app.ovl .overlay-scrim { animation: m-fade .25s both; }
-#app.ovl #ov { animation: m-unfold .45s var(--ease-spring) both; transform-origin: 50% 0; }
-#app.ovl #ov > * { animation: m-rise .42s var(--ease-spring) both; }
-#app.ovl #ov > :nth-child(2) { animation-delay: .08s; } #app.ovl #ov > :nth-child(3) { animation-delay: .14s; }
-#app.ovl #ov > :nth-child(4) { animation-delay: .2s; } #app.ovl #ov > :nth-child(n+5) { animation-delay: .26s; }
-@keyframes m-unfold { from { opacity: 0; transform: translateY(-14px) scaleY(.72); } to { opacity: 1; transform: none; } }
 
 /* ---------- màn mở app và khung xương khi đang tải ---------- */
 .boot { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }

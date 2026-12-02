@@ -148,12 +148,38 @@ textarea.input { height: auto; min-height: 84px; padding: 10px 14px; line-height
 .brand img { width: 40px; height: 40px; border-radius: 12px; border: 2.5px solid var(--ink); object-fit: cover; }
 .brand span { font-family: var(--display); font-size: 24px; font-weight: 800; line-height: 1; }
 .brand b { color: var(--navy); font-weight: 800; }
-.ticket { position: relative; margin: -46px 20px 0; background: var(--navy); color: #fff; border: 3px solid var(--ink); border-radius: 22px; box-shadow: 0 5px 0 var(--ink); padding: 14px 18px; }
-.ticket::before, .ticket::after { content: ""; position: absolute; top: 48px; width: 22px; height: 22px; border-radius: 11px; background: var(--cream); border: 3px solid var(--ink); }
-.ticket::before { left: -13px; } .ticket::after { right: -13px; }
+.ticket { position: relative; margin: -46px 20px 0; background: var(--navy); color: #fff; border: 3px solid var(--ink); border-radius: 22px; box-shadow: 0 5px 0 var(--ink); padding: 12px 16px; }
+/* thẻ tiền trang chủ: hai nửa Được trả | Phải trả, đường răng cưa có hai khuyết như vé, bấm Chi tiết bung ra tại chỗ */
+.dhalves { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.dhalf { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; margin: 0; padding: 4px 2px 6px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.dhalf + .dhalf { padding-left: 16px; border-left: 2px solid rgba(255, 255, 255, .16); border-radius: 0; }
+.dlab { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 700; color: #D5DDF0; }
+.dhalf .dval { max-width: 100%; color: var(--yellow); }
+.dhalf + .dhalf .dval { color: var(--pink); }
+.dlab svg, .dsec-h svg { color: var(--yellow); }
+.dhalf + .dhalf .dlab svg, #sec-tra .dsec-h svg { color: var(--pink); }
+.dfoot { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 10px -16px 0; padding: 10px 12px 0 16px; border-top: 2px dashed rgba(255, 255, 255, .22); }
+.dfoot::before, .dfoot::after { content: ""; position: absolute; top: -13px; width: 22px; height: 22px; border-radius: 11px; background: var(--cream); border: 3px solid var(--ink); }
+.dfoot::before { left: -14px; } .dfoot::after { right: -14px; }
+.dchip { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink); }
+.dmore { display: inline-flex; flex-shrink: 0; align-items: center; gap: 3px; min-height: 40px; margin: 0; padding: 0 4px 0 8px; border: 0; background: none; color: #D5DDF0; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.dmore svg { transition: transform .32s var(--ease-out, ease); }
+.debts.open .dmore svg { transform: rotate(180deg); }
+.ddet { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .36s var(--ease-out, ease); }
+.ddet > div { min-height: 0; overflow: hidden; }
+.debts.open .ddet { grid-template-rows: 1fr; }
+.debts:not(.open) .ddet { visibility: hidden; transition: grid-template-rows .36s var(--ease-out, ease), visibility 0s .36s; }
+.ddet-in { padding: 14px 0 4px; opacity: 0; transform: translateY(-8px); transition: opacity .2s, transform .32s var(--ease-out, ease); }
+.debts.open .ddet-in { opacity: 1; transform: none; transition-delay: .05s; }
+.dsec { scroll-margin-top: 16px; }
+.dsec + .dsec { margin-top: 18px; }
+.dsec-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; font-size: 12px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: #D5DDF0; }
+.dsec-h span { display: inline-flex; align-items: center; gap: 5px; }
+.dsec-h .money { font-size: 18px; letter-spacing: 0; text-transform: none; color: #fff; }
+.dcard { padding: 10px 12px; color: var(--ink); }
+.dcard + .dcard, .dcard + .btn { margin-top: 10px; }
+.dempty { padding: 12px; border: 2px dashed rgba(255, 255, 255, .25); border-radius: 14px; text-align: center; font-size: 13px; color: #D5DDF0; }
 .roundbtn { width: 50px; height: 50px; flex-shrink: 0; border-radius: 25px; background: var(--yellow); border: 2.5px solid var(--ink); box-shadow: 0 3px 0 var(--ink); display: flex; align-items: center; justify-content: center; color: var(--ink); text-decoration: none; }
-.overlay-scrim { position: fixed; inset: 0; z-index: 15; background: rgba(19, 32, 63, .45); }
-.overlay-card { position: absolute; left: 20px; right: 20px; z-index: 16; }
 
 /* ---------- camera ---------- */
 .cam { position: relative; min-height: 100dvh; background: #101A2E; color: #fff; display: flex; flex-direction: column; }

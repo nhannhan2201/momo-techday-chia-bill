@@ -65,10 +65,74 @@ function recentRow(k) {
     <span class="col" style="align-items:flex-end;gap:2px"><span class="money" style="font-size:15px">${k.total != null ? money(k.total) : '—'}</span>${k.me_state ? meChip(k.me_state) : `<span class="chip">${esc(k.status.label)}</span>`}</span>
   </a>`;
 }
-function homeView(d, overlay = '') {
+// ---------- thẻ tiền trên trang chủ: Được trả | Phải trả ----------
+// Bấm "Chi tiết" (hay bấm vào một nửa) là thẻ bung ra ngay tại chỗ, xem cả hai danh sách. Hai danh sách tải sẵn cùng
+// trang chủ nên lúc bấm không đổi màn, không tải lại, không cuộn nhảy (bản cũ mở màn phủ riêng nên bị giật).
+const fitMoney = (n) => `min(30px, calc((min(100vw, 430px) - 100px) / ${(money(n).length * 1.1).toFixed(1)}))`;
+function recvList(list) {
+  const people = list.reduce((s, k) => s + k.people.length, 0);
+  if (!list.length) return '<div class="dempty">Không ai nợ bạn cả. Ngon!</div>';
+  return list.map((k) => `<div class="card flat dcard">
+      <a href="#/keo/${k.bill_id}/theo-doi" class="row" style="color:inherit;text-decoration:none">
+        <span class="grow col" style="min-width:0"><b class="d" style="font-size:16px">${esc(k.title)} · ${dm(k.created)}</b><span class="small muted">${esc(k.group || 'Bạn bè')} · đã thu ${k.paid_count}/${k.total_count}</span></span>
+        <span class="money" style="font-size:17px">${money(k.remaining)}</span>
+      </a>
+      <div class="row" style="margin:8px 0 4px"><div class="bar grow"><i style="width:${k.progress}%"></i></div><b class="small">${k.progress}%</b></div>
+      ${k.people.map((p) => `<div class="row" style="padding:6px 0;border-top:2px dashed var(--line2)">${av(p.member, 'sm')}
+        <span class="grow col" style="min-width:0"><b style="font-size:14px">${esc(p.member)} · ${money(p.missing)}</b>${stateChip(p.state).replace('class="chip', 'class="chip sm')}</span>
+        <button class="btn xs ${p.can_remind ? 'yellow' : ''}" data-act="remind" data-id="${k.bill_id}" data-m="${esc(p.member)}" ${p.can_remind ? '' : 'disabled'}>${p.can_remind ? 'Nhắc' : 'Đã nhắc'}</button></div>`).join('')}
+    </div>`).join('') + (people ? `<button class="btn yellow full" data-act="remindAll">Nhắc khéo cả ${people} người</button>` : '');
+}
+function payList(list) {
+  if (!list.length) return '<div class="dempty">Bạn không nợ ai cả!</div>';
+  return `<div class="card flat dcard" style="padding:2px 12px">${list.map((k, i) => `<div class="row" style="padding:10px 0;${i ? 'border-top:2px dashed var(--line2)' : ''}">${av(k.payer, 'sm')}
+      <span class="grow col" style="min-width:0"><b style="font-size:14px">${esc(k.title)} · ${dm(k.created)}</b><span class="small muted">Trả cho ${esc(k.payer)}${k.reminders ? ` · đã nhắc ${k.reminders} lần` : ` · nhóm ${k.people_in_bill} người`}</span></span>
+      <span class="col" style="align-items:flex-end;gap:4px"><span class="money" style="font-size:16px">${money(k.missing)}</span><a class="btn xs yellow" href="/pay/${k.token}">Trả</a></span></div>`).join('')}</div>`;
+}
+function debtsBody(d) {
+  const rcv = d.recv || [], pay = d.pay || [];
+  return `<section class="dsec" id="sec-thu"><div class="dsec-h"><span>${ico('adown', 15, 3)}Được trả · ${rcv.length} kèo</span><b class="money">${money(rcv.reduce((s, k) => s + k.remaining, 0))}</b></div>${recvList(rcv)}</section>
+    <section class="dsec" id="sec-tra"><div class="dsec-h"><span>${ico('aup', 15, 3)}Phải trả · ${pay.length} kèo</span><b class="money">${money(pay.reduce((s, k) => s + k.missing, 0))}</b></div>${payList(pay)}</section>`;
+}
+function debtsCard(d, st) {
+  const rc = d.home.receivable, py = d.home.payable, open = !!st.debts;
+  const sum = [rc.people ? `${rc.people} người nợ bạn` : '', py.bills ? `bạn nợ ${py.bills} kèo` : ''].filter(Boolean).join(' · ');
+  const chip = sum ? `<span class="chip big ${py.bills ? 'p' : 'Y'} dchip">${sum}</span>` : `<span class="chip big Y dchip">${ico('check', 14, 3.2)} Sạch nợ</span>`;
+  return `<div class="ticket debts ${open ? 'open' : ''}" id="debts">
+      <div class="dhalves">
+        <button class="dhalf" data-act="debts" data-sec="thu" aria-expanded="${open}" aria-controls="debtsBody" aria-label="Được trả ${money(rc.amount)}. Xem ai đang nợ bạn">
+          <span class="dlab">${ico('adown', 15, 3)}Được trả</span>
+          <span class="money dval" style="font-size:${fitMoney(rc.amount)}" data-count="${rc.amount}">${money(rc.amount)}</span></button>
+        <button class="dhalf" data-act="debts" data-sec="tra" aria-expanded="${open}" aria-controls="debtsBody" aria-label="Phải trả ${money(py.amount)}. Xem bạn đang nợ ai">
+          <span class="dlab">${ico('aup', 15, 3)}Phải trả</span>
+          <span class="money dval" style="font-size:${fitMoney(py.amount)}" data-count="${py.amount}" data-delay="260">${money(py.amount)}</span></button>
+      </div>
+      <div class="dfoot">${chip}<button class="dmore" data-act="debts" aria-expanded="${open}" aria-controls="debtsBody"><span>${open ? 'Thu gọn' : 'Chi tiết'}</span>${ico('down', 16, 3)}</button></div>
+      <div class="ddet" id="debtsBody" role="region" aria-label="Chi tiết tiền được trả và phải trả"><div><div class="ddet-in">${debtsBody(d)}</div></div></div>
+    </div>`;
+}
+// mở/đóng thẻ tại chỗ: chỉ đổi lớp CSS (không vẽ lại cả màn) để thẻ trượt mở mượt
+function setDebts(open) {
+  const box = $('#debts');
+  if (!box) return;
+  box.classList.toggle('open', open);
+  box.querySelectorAll('[aria-controls="debtsBody"]').forEach((b) => b.setAttribute('aria-expanded', String(open)));
+  const lbl = box.querySelector('.dmore span');
+  if (lbl) lbl.textContent = open ? 'Thu gọn' : 'Chi tiết';
+  App.st.debts = open;
+}
+// cuộn tới mục được trả / phải trả khi nó còn nằm thấp dưới màn hình (đợi thẻ bung xong mới cuộn)
+function toDebtSec(sec, wait) {
+  setTimeout(() => {
+    const el = $('#sec-' + sec);
+    if (!el) return;
+    const top = el.getBoundingClientRect().top;
+    if (top > innerHeight * 0.6 || top < 70) window.scrollBy({ top: top - 96, behavior: reduced() ? 'auto' : 'smooth' });
+  }, wait);
+}
+function paintDebts() { const el = $('#debts .ddet-in'); if (el) el.innerHTML = debtsBody(App.data); }
+function homeView(d, st = {}) {
   const h = d.home, me = h.user;
-  const rc = h.receivable, py = h.payable;
-  const payers = py.payers.length ? `${py.payers.slice(0, 2).join(' và ')}${py.payers.length > 2 ? '...' : ''} đang chờ bạn trả` : 'Bạn không nợ ai, đỉnh!';
   const month = d.recap ? +d.recap.month.slice(5) : new Date().getMonth() + 1;
   return `<div class="screen with-nav">
     <div class="hero">
@@ -88,26 +152,8 @@ function homeView(d, overlay = '') {
       </div>
       ${mascot('lennao', 'position:absolute;right:12px;top:58px;width:clamp(118px,37vw,150px);transform:rotate(6deg)', { poke: true })}
     </div>
-    <div class="ticket">
-      <div class="row" style="justify-content:space-between;padding-left:6px">
-        <div class="col" style="gap:2px">
-          <span style="font-size:13px;color:#D5DDF0">Bạn đang chờ thu</span>
-          <span class="money" style="font-size:32px" data-count="${rc.amount}">${money(rc.amount)}</span>
-          <span class="chip big Y" style="align-self:flex-start;margin-top:4px;color:var(--ink)">${rc.bills ? `${rc.bills} kèo · ${rc.people} người chưa trả` : 'Chưa có ai nợ bạn'}</span>
-        </div>
-        <a href="#/cho-thu" class="roundbtn" aria-label="Xem các kèo đang chờ thu" style="margin-right:4px">${ico('down', 24, 3)}</a>
-      </div>
-    </div>
+    ${debtsCard(d, st)}
     <div class="stack" style="padding:24px 20px 0;gap:18px">
-      <div class="card row" id="debtCard" style="padding:10px 14px">
-        <span class="tile" style="background:var(--pink)">${ico('wallet', 22, 2.3)}</span>
-        <div class="grow col">
-          <span style="font-size:11px;font-weight:800;color:var(--red-t);letter-spacing:.05em">BẠN ĐANG NỢ · ${py.bills} KÈO</span>
-          <span class="money" style="font-size:25px;line-height:1.1" data-count="${py.amount}" data-delay="260">${money(py.amount)}</span>
-          <span class="small muted">${esc(payers)}</span>
-        </div>
-        <a href="#/dang-no" class="roundbtn" style="width:46px;height:46px;background:var(--pink);margin-right:4px" aria-label="Xem các kèo đang nợ">${ico('down', 24, 3)}</a>
-      </div>
       <a href="#/tong-ket" class="card pink row" style="position:relative;height:74px;padding:0 16px;color:var(--ink);text-decoration:none;box-shadow:none">
         <span class="col" style="gap:1px;max-width:236px;position:relative;z-index:1"><span style="font-size:12px;font-weight:700;letter-spacing:.04em">TỔNG KẾT THÁNG ${month}</span>
         <span class="d" style="font-size:17px;line-height:1.15">Nhóm bạn "cháy túi" cỡ nào?</span></span>
@@ -118,16 +164,41 @@ function homeView(d, overlay = '') {
         ${h.recent.length ? h.recent.map(recentRow).join('') : `<div class="empty dash-top">Chưa có kèo nào. Bấm nút máy ảnh để chia kèo đầu tiên!</div>`}
       </div>
     </div>
-    ${overlay}
     ${nav('home')}
   </div>`;
 }
 const homeLoad = async () => {
-  const [home, recap] = await Promise.all([api('/api/home'), api('/api/recap').catch(() => null)]);
-  return { home, recap };
+  const [home, recap, recv, pay] = await Promise.all([
+    api('/api/home'), api('/api/recap').catch(() => null), api('/api/home/receivable'), api('/api/home/payable'),
+  ]);
+  return { home, recap, recv, pay };
 };
 const NOTE_ICON = { request: ['wallet', 'var(--yellow-l)'], reminder: ['bell', 'var(--pink)'], agreed: ['check', 'var(--yellow-l)'], claimed_paid: ['wallet', 'var(--yellow)'], received: ['check', 'var(--mint)'] };
 const homeAct = {
+  debts: (el) => {
+    const box = $('#debts');
+    if (!box) return;
+    const sec = el.dataset.sec, was = box.classList.contains('open');
+    setDebts(sec ? true : !was);
+    haptic(6);
+    if (sec) toDebtSec(sec, was ? 0 : 380);
+  },
+  remind: async (el) => {
+    await loadMe();
+    const r = await post(`/api/bills/${el.dataset.id}/remind`, { member: el.dataset.m, tone: App.settings.tone || 'khéo' });
+    const x = r.results[0];
+    toast(x && x.sent ? `Đã nhắc ${el.dataset.m}: "${x.text}"` : 'Vừa nhắc rồi, để lát nữa nhé');
+    App.data.recv = await api('/api/home/receivable'); paintDebts();
+  },
+  remindAll: async () => {
+    let n = 0;
+    for (const k of App.data.recv) {
+      const r = await post(`/api/bills/${k.bill_id}/remind`, { tone: 'khéo' }); // nút ghi rõ "Nhắc khéo"
+      n += r.results.filter((x) => x.sent).length;
+    }
+    toast(n ? `Đã nhắc khéo ${n} người` : 'Mọi người vừa được nhắc rồi, để lát nữa nhé');
+    App.data.recv = await api('/api/home/receivable'); paintDebts();
+  },
   notes: async () => {
     const list = await api('/api/notifications');
     const ids = list.filter((n) => !n.read).map((n) => n.id);
@@ -153,80 +224,13 @@ const homeAct = {
     if (mine) location.href = `/pay/${mine.token}?xem=keo`; // kèo người khác tạo: xem cả kèo, dòng của mình có nút Trả ngay
   },
 };
-S.home = { load: homeLoad, view: (d) => homeView(d), act: homeAct };
+S.home = { load: homeLoad, view: (d, st) => homeView(d, st), act: homeAct };
 
-// ---------- danh sách chờ thu (bung từ thẻ chờ thu, phủ lên trang chủ) ----------
-S.choThu = {
-  load: async () => ({ ...(await homeLoad()), list: await api('/api/home/receivable') }),
-  view: (d) => {
-    const total = d.list.reduce((s, k) => s + k.remaining, 0);
-    const people = d.list.reduce((s, k) => s + k.people.length, 0);
-    const card = `<div class="overlay-scrim" data-act="closeOv"></div>
-    <div class="overlay-card card navy" id="ov" style="top:216px;padding:14px 16px 16px;z-index:16">
-      <div class="row" style="justify-content:space-between">
-        <div class="col" style="gap:2px"><span style="font-size:13px;color:#D5DDF0">Bạn đang chờ thu</span><span class="money" style="font-size:32px">${money(total)}</span></div>
-        <a href="#/" class="roundbtn" aria-label="Thu gọn danh sách chờ thu">${ico('up', 24, 3)}</a>
-      </div>
-      <div class="stack" style="margin-top:12px;gap:12px;max-height:calc(100dvh - 330px);overflow:auto;padding-bottom:4px">
-        ${d.list.length ? d.list.map((k) => `<div class="card flat" style="color:var(--ink);padding:10px 12px">
-          <a href="#/keo/${k.bill_id}/theo-doi" class="row" style="color:inherit;text-decoration:none">
-            <span class="grow col"><b class="d" style="font-size:17px">${esc(k.title)} · ${dm(k.created)}</b><span class="small muted">${esc(k.group || 'Bạn bè')} · đã thu ${k.paid_count}/${k.total_count}</span></span>
-            <span class="money" style="font-size:18px">${money(k.remaining)}</span>
-          </a>
-          <div class="row" style="margin:8px 0 4px"><div class="bar grow"><i style="width:${k.progress}%"></i></div><b class="small">${k.progress}%</b></div>
-          ${k.people.map((p) => `<div class="row" style="padding:6px 0;border-top:2px dashed var(--line2)">${av(p.member, 'sm')}
-            <span class="grow col" style="min-width:0"><b style="font-size:14px">${esc(p.member)} · ${money(p.missing)}</b>${stateChip(p.state).replace('class="chip', 'class="chip sm')}</span>
-            <button class="btn xs ${p.can_remind ? 'yellow' : ''}" data-act="remind" data-id="${k.bill_id}" data-m="${esc(p.member)}" ${p.can_remind ? '' : 'disabled'}>${p.can_remind ? 'Nhắc' : 'Đã nhắc'}</button></div>`).join('')}
-        </div>`).join('') : '<div class="card flat empty" style="color:var(--muted)">Không ai nợ bạn cả. Ngon!</div>'}
-        ${people ? `<button class="btn yellow full" data-act="remindAll">Nhắc khéo cả ${people} người</button>` : ''}
-      </div>
-    </div>`;
-    return homeView(d, card);
-  },
-  after: () => { const t = $('.ticket'), o = $('#ov'); if (t && o) o.style.top = t.offsetTop + 'px'; },
-  act: {
-    ...homeAct,
-    closeOv: () => go('#/'),
-    remind: async (el) => {
-      await loadMe();
-      const r = await post(`/api/bills/${el.dataset.id}/remind`, { member: el.dataset.m, tone: App.settings.tone || 'khéo' });
-      const x = r.results[0];
-      toast(x && x.sent ? `Đã nhắc ${el.dataset.m}: "${x.text}"` : 'Vừa nhắc rồi, để lát nữa nhé');
-      App.data.list = await api('/api/home/receivable'); draw();
-    },
-    remindAll: async () => {
-      let n = 0;
-      for (const k of App.data.list) {
-        const r = await post(`/api/bills/${k.bill_id}/remind`, { tone: 'khéo' }); // nút ghi rõ "Nhắc khéo"
-        n += r.results.filter((x) => x.sent).length;
-      }
-      toast(n ? `Đã nhắc khéo ${n} người` : 'Mọi người vừa được nhắc rồi, để lát nữa nhé');
-      App.data.list = await api('/api/home/receivable'); draw();
-    },
-  },
-};
-
-// ---------- danh sách đang nợ ----------
-S.dangNo = {
-  load: async () => ({ ...(await homeLoad()), list: await api('/api/home/payable') }),
-  view: (d) => {
-    const total = d.list.reduce((s, k) => s + k.missing, 0);
-    const card = `<div class="overlay-scrim" data-act="closeOv"></div>
-    <div class="overlay-card card" id="ov" style="top:357px;padding:10px 14px 14px;z-index:16">
-      <div class="row">
-        <span class="tile" style="background:var(--pink)">${ico('wallet', 22, 2.3)}</span>
-        <div class="grow col"><span style="font-size:11px;font-weight:800;color:var(--red-t);letter-spacing:.05em">BẠN ĐANG NỢ · ${d.list.length} KÈO</span><span class="money" style="font-size:25px">${money(total)}</span></div>
-        <a href="#/" class="roundbtn" style="width:46px;height:46px;background:var(--pink)" aria-label="Thu gọn danh sách đang nợ">${ico('up', 24, 3)}</a>
-      </div>
-      <div class="stack" style="margin-top:8px;gap:0;max-height:calc(100dvh - 520px);min-height:120px;overflow:auto">
-        ${d.list.length ? d.list.map((k) => `<div class="row" style="padding:10px 0;border-top:2px dashed var(--line2)">${av(k.payer, 'sm')}
-          <span class="grow col"><b style="font-size:14px">${esc(k.title)} · ${dm(k.created)}</b><span class="small muted">Trả cho ${esc(k.payer)}${k.reminders ? ` · ${esc(k.payer)} đã nhắc ${k.reminders} lần` : ` · nhóm ${k.people_in_bill} người`}</span></span>
-          <span class="col" style="align-items:flex-end;gap:4px"><span class="money" style="font-size:16px">${money(k.missing)}</span><a class="btn xs yellow" href="/pay/${k.token}">Trả</a></span></div>`).join('') : '<div class="empty">Bạn không nợ ai cả!</div>'}
-      </div>
-      ${d.list.length ? `<div style="margin-top:10px">${bubble('Trả sớm cho khỏi bị nhắc lầy nha!')}</div>` : ''}
-    </div>`;
-    return homeView(d, card);
-  },
-  after: () => { const t = $('#debtCard'), o = $('#ov'); if (t && o) o.style.top = t.offsetTop + 'px'; },
-  act: { ...homeAct, closeOv: () => go('#/') },
-};
+// đường dẫn cũ #/cho-thu, #/dang-no (thông báo, lịch sử trình duyệt): mở trang chủ, thẻ tiền bung sẵn ở đúng mục
+const homeAt = (sec) => ({
+  load: homeLoad, act: homeAct,
+  view: (d, st) => homeView(d, { ...st, debts: st.debts !== false }),
+  enter: () => { App.st.debts = true; toDebtSec(sec, 80); },
+});
+S.choThu = homeAt('thu');
+S.dangNo = homeAt('tra');
