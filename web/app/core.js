@@ -3,7 +3,8 @@
 'use strict';
 
 const A = '/static/app/';
-const App = { me: null, settings: null, screen: null, name: '', params: {}, data: null, st: {}, draft: null, timers: [] };
+const App = { me: null, settings: null, screen: null, name: '', hash: '', params: {}, data: null, st: {}, draft: null, timers: [],
+  hist: [], booted: false, enterPending: false, enterDir: 'first', enterAt: 0, tapSel: null, tapKey: null, tapAt: 0 };
 const S = {}; // các màn, đăng ký ở các file khác
 
 // ---------- tiện ích ----------
@@ -70,18 +71,26 @@ const put = (path, json) => api(path, { method: 'PUT', json: json || {} });
 let toastTimer = null;
 function toast(msg, err = false) {
   let t = $('#toast');
-  if (!t) { t = document.createElement('div'); t.id = 'toast'; document.body.appendChild(t); }
+  if (!t) { t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
   t.className = 'toast' + (err ? ' err' : '');
-  t.textContent = msg;
+  t.innerHTML = `<span class="ti">${ico(err ? 'x' : 'check', 13, 3.4)}</span><span>${esc(msg)}</span>`;
   t.hidden = false;
+  t.style.animation = 'none'; void t.offsetWidth; t.style.animation = '';
+  if (err) haptic([20, 50, 20]);
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, err ? 4200 : 2600);
+  toastTimer = setTimeout(() => { t.classList.add('out'); toastTimer = setTimeout(() => { t.hidden = true; }, 220); }, err ? 4200 : 2600);
 }
-function busy(on, title = 'Đợi mình xíu...', sub = '', sticker = 'dangnghe') {
+/** Màn chờ: linh vật nhảy (hoặc 'scan' = AI soi bill), các bước chạy dần, mẹo đổi liên tục. */
+function busy(on, title = 'Đợi mình xíu', sub = '', sticker = 'dangnghe', steps = null) {
   let b = $('#busy');
-  if (!on) { if (b) b.remove(); return; }
+  if (!on) {
+    busyStop();
+    if (b) { b.id = ''; b.classList.add('out'); setTimeout(() => b.remove(), 200); }
+    return;
+  }
   if (!b) { b = document.createElement('div'); b.id = 'busy'; b.className = 'loading'; document.body.appendChild(b); }
-  b.innerHTML = `<img src="${stk(sticker)}" alt=""><b>${esc(title)}</b><span class="muted">${esc(sub)}</span>`;
+  b.innerHTML = busyMarkup(String(title).replace(/\.+$/, ''), sub, sticker, steps);
+  busyStart(b, steps);
 }
 let sheetAct = {};
 function sheet(html, act = {}) {
@@ -97,7 +106,11 @@ function sheet(html, act = {}) {
   if (f) setTimeout(() => f.focus(), 60);
   return s;
 }
-function closeSheet() { const s = $('#sheet'); if (s) s.remove(); sheetAct = {}; }
+function closeSheet() {
+  const s = $('#sheet');
+  if (s) { s.id = ''; s.classList.add('closing'); setTimeout(() => s.remove(), 230); }
+  sheetAct = {};
+}
 function confirmSheet(title, text, okLabel = 'Đồng ý', danger = false) {
   return new Promise((resolve) => {
     sheet(`<h2>${esc(title)}</h2><p style="margin:0">${esc(text)}</p>
@@ -154,12 +167,28 @@ function match(path) {
   return ['home', {}];
 }
 let routing = 0;
+const TABS = new Set(['home', 'groups', 'recap', 'me']);
+const OVERLAYS = new Set(['choThu', 'dangNo']);
+/** Hướng chuyển màn: đi sâu thì trượt từ phải, quay lại thì từ trái, đổi tab thì mờ dần, mở danh sách trên trang chủ thì chỉ bung thẻ. */
+function navDir(hash, name) {
+  const prev = App.name;
+  if (!App.booted) { App.hist = [hash]; return 'first'; }
+  if (hash === App.hash) return 'still';
+  let dir = 'fwd';
+  if (App.hist.length > 1 && App.hist[App.hist.length - 2] === hash) { App.hist.pop(); dir = 'back'; } else App.hist.push(hash);
+  if (App.hist.length > 40) App.hist.splice(0, App.hist.length - 40);
+  if (TABS.has(name) && TABS.has(prev)) dir = 'tab';
+  if (name === 'auth' || prev === 'auth') dir = 'tab';
+  if ((OVERLAYS.has(name) && prev === 'home') || (name === 'home' && OVERLAYS.has(prev))) dir = OVERLAYS.has(name) ? 'ovl' : 'still';
+  return dir;
+}
 async function route() {
   const ticket = ++routing;
   const hash = location.hash.slice(1) || '/';
   const [path, qs] = hash.split('?');
   const [name, params] = match(path);
   params.q = new URLSearchParams(qs || '');
+  const dir = navDir(hash, name);
   if (!App.me && name !== 'auth') {
     try { App.me = await api('/api/me'); } catch (e) { if (ticket === routing) go('#/dang-nhap'); return; }
   }
@@ -167,25 +196,61 @@ async function route() {
   App.timers.forEach(clearInterval); App.timers = [];
   closeSheet();
   const scr = S[name];
-  App.screen = scr; App.name = name; App.params = params; App.st = {}; App.data = null;
+  App.screen = scr; App.name = name; App.hash = hash; App.params = params; App.st = {}; App.data = null;
+  App.enterPending = true; App.enterDir = dir;
   const root = $('#app');
-  if (scr.skeleton !== false) root.innerHTML = `<div class="screen"><div class="empty" style="padding-top:40vh"><span class="spin"></span></div></div>`;
+  // tải nhanh thì giữ màn cũ (không nháy), quá 140ms mới hiện khung xương
+  let loaded = false;
+  root.classList.add('loading-route');
+  if (scr.skeleton !== false && App.booted) setTimeout(() => { if (!loaded && ticket === routing) root.innerHTML = SKELETON; }, 140);
   try {
     App.data = scr.load ? await scr.load(params) : null;
   } catch (e) {
+    loaded = true;
     if (ticket !== routing) return;
-    root.innerHTML = `<div class="screen">${topBar('Ối, có lỗi', '#/')}<div class="pad stack">${bubble(esc(e.message), 'warn')}<a class="btn yellow" href="#/">Về trang chủ</a></div></div>`;
+    root.classList.remove('loading-route');
+    root.innerHTML = `<div class="screen">${topBar('Ối, có lỗi', '#/')}<div class="pad stack">${mascot('gucroi', 'width:120px;align-self:center;margin-top:10px')}${bubble(esc(e.message), 'warn')}<a class="btn yellow" href="#/">Về trang chủ</a></div></div>`;
+    App.booted = true;
     return;
   }
+  loaded = true;
   if (ticket !== routing) return;
   draw();
   window.scrollTo(0, 0);
   if (scr.enter) scr.enter(params);
 }
+const ENTER_CLS = ['in', 'ovl', 'e-fwd', 'e-back', 'e-tab', 'e-first'];
 function draw() {
   const root = $('#app');
   const y = window.scrollY;
+  root.classList.remove('loading-route');
   root.innerHTML = App.screen.view(App.data, App.st, App.params);
+  const first = root.firstElementChild;
+  if (App.enterPending && first && first.childElementCount > 0) {
+    // lần vẽ đầu có nội dung của màn mới: chạy hiệu ứng vào màn
+    App.enterPending = false; App.booted = true; App.enterAt = Date.now();
+    clearTimeout(App.enterT);
+    root.classList.remove(...ENTER_CLS);
+    if (!reduced() && App.enterDir !== 'still') {
+      void root.offsetWidth;
+      root.classList.add(App.enterDir === 'ovl' ? 'ovl' : 'in', 'e-' + App.enterDir);
+      App.enterT = setTimeout(() => root.classList.remove(...ENTER_CLS), 1500);
+    }
+    if (App.enterDir !== 'ovl' && App.enterDir !== 'still') enterFx(root);
+  } else if (!App.enterPending && Date.now() - App.enterAt > 150) {
+    // vẽ lại vì bấm nút, gõ chữ...: không lặp lại hiệu ứng vào màn
+    clearTimeout(App.enterT);
+    root.classList.remove(...ENTER_CLS);
+  } else if (!App.enterPending) countUps(root);
+  // nút vừa bấm nảy lên sau khi vẽ lại (ô chọn, công tắc, chip)
+  if (App.tapSel && Date.now() - App.tapAt < 1500) {
+    try {
+      root.querySelectorAll(App.tapSel).forEach((e) => e.classList.add('tapped'));
+      if (App.tapKey) root.querySelectorAll(`[data-pop="${CSS.escape(App.tapKey)}"]`).forEach((e) => e.classList.add('pop'));
+    } catch (e) { /* bỏ qua */ }
+  }
+  App.tapSel = null; App.tapKey = null;
+  countUps(root, '[data-from]');
   if (App.screen.after) App.screen.after(root);
   window.scrollTo(0, y);
 }
@@ -202,6 +267,10 @@ function bindActs(root, getActs) {
     if (!fn) return;
     ev.preventDefault();
     if (el.dataset.busy) return;
+    if (el.matches('.btn, .fab, .shutter, .roundbtn')) haptic(6);
+    App.tapSel = Object.entries(el.dataset).filter(([k]) => k !== 'busy')
+      .map(([k, v]) => `[data-${k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase())}="${CSS.escape(v)}"]`).join('');
+    App.tapKey = el.dataset.u || el.dataset.k || null; App.tapAt = Date.now();
     el.dataset.busy = '1';
     try { await fn(el, ev); } catch (e) { busy(false); toast(e.message, true); } finally { delete el.dataset.busy; }
   });

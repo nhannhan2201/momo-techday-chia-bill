@@ -10,11 +10,16 @@ S.track = {
   enter: (p) => {
     every(5000, async () => {
       if (document.hidden || App.name !== 'track') return;
-      try { App.data.t = await api(`/api/bills/${p.id}/tracking`); draw(); } catch (e) { /* bỏ qua */ }
+      let t;
+      try { t = await api(`/api/bills/${p.id}/tracking`); } catch (e) { return; }
+      paidFx(App.data.t, t);
+      App.data.t = t; draw();
     });
-    if (p.q.get('moi')) setTimeout(() => S.track.act.shareAll(), 400);
+    if (p.q.get('moi')) setTimeout(() => { if (App.name === 'track') S.track.act.shareAll(); }, 1300);
   },
-  view: ({ t, bill }) => {
+  after: () => { App.st.from = null; },
+  view: ({ t, bill }, st, p) => {
+    const from = st.from || {};
     const tokens = Object.fromEntries(bill.requests.map((r) => [r.member, r.token]));
     const segColor = (s, i) => (s.paid ? ['#9CC8FF', '#A8E6C9', '#FFD9A8', '#FFB3C7', '#FFE7A1'][i % 5] : '#fff');
     const r1 = t.ranking[0], r2 = t.ranking[1], r3 = t.ranking[2];
@@ -34,7 +39,7 @@ S.track = {
           <span class="tile" style="width:38px;height:38px;border-radius:19px;border-width:2px;background:${o.state.code === 'claimed_paid' ? 'var(--mint)' : 'var(--yellow-l)'}">${ico(o.state.code === 'claimed_paid' ? 'check' : 'clock', 18, 2.3)}</span></button>`;
       }
       return `<div class="card pink stack" style="box-shadow:none;border-width:2.5px;padding:12px;gap:10px">
-        <div class="row">${head}<img class="sticker" src="${stk('gucroi')}" alt="Sticker Gục rồi" style="width:76px;margin:-10px -2px -8px 0;transform:rotate(-4deg)"></div>
+        <div class="row">${head}${mascot('gucroi', 'width:76px;margin:-10px -2px -8px 0;transform:rotate(-4deg)')}</div>
         ${o.can_remind ? bubble(`Chọn kiểu nhắc nè. Kiểu khéo: "${esc(o.member)} ơi, phần ${esc(t.title)} của bạn ${money(o.missing)} nha!"`)
           : bubble(`Vừa nhắc ${esc(o.member)} rồi. Đợi một chút rồi nhắc tiếp nha.`)}
         <div class="row" style="gap:10px">
@@ -49,11 +54,12 @@ S.track = {
           <span class="grow col"><b class="d" style="font-size:24px">Kèo ${esc(t.title)}</b><span class="small" style="color:#D5DDF0">${dm(t.created)} · Tổng ${money(t.total)}</span></span>
           <button class="iconbtn" data-act="shareAll" aria-label="Chia sẻ link cho mọi người">${ico('share', 18, 2.5)}</button></div>
         <div class="row" style="justify-content:space-between;margin-top:14px;align-items:flex-end">
-          <span class="col"><span class="small" style="color:#D5DDF0">Đã thu</span><span class="money" style="font-size:28px;color:var(--yellow)">${money(t.collected)}</span></span>
-          <span class="col" style="align-items:flex-end"><span class="small" style="color:#D5DDF0">Còn</span><span class="money" style="font-size:22px">${money(t.remaining)}</span></span>
+          <span class="col"><span class="small" style="color:#D5DDF0">Đã thu</span><span class="money" style="font-size:28px;color:var(--yellow)" data-count="${t.collected}" ${from.collected != null ? `data-from="${from.collected}" data-delay="0"` : ''}>${money(t.collected)}</span></span>
+          <span class="col" style="align-items:flex-end"><span class="small" style="color:#D5DDF0">Còn</span><span class="money" style="font-size:22px;text-align:right" data-count="${t.remaining}" ${from.remaining != null ? `data-from="${from.remaining}" data-delay="0"` : ''}>${money(t.remaining)}</span></span>
         </div>
         <div class="seg-bar" style="margin-top:8px">${t.segments.map((s, i) => `<span style="flex:0 0 ${s.pct}%;background:${segColor(s, i)};${s.paid ? '' : 'background-image:repeating-linear-gradient(135deg,#fff 0 6px,#F3EDE0 6px 12px)'}" title="${esc(s.member)}">${esc(initial(s.member))}</span>`).join('')}</div>
-        ${t.settled ? `<div class="row" style="margin-top:16px;justify-content:center"><img class="sticker" src="${stk('100')}" alt="" style="width:90px"><b class="d" style="font-size:26px;color:var(--yellow)">Thu đủ rồi!</b></div>` : `
+        ${p.q.get('moi') ? '<i hidden data-celebrate="big" data-celebrate-delay="300"></i>' : t.settled ? '<i hidden data-celebrate="small" data-celebrate-delay="700"></i>' : ''}
+        ${t.settled ? `<div class="row" style="margin-top:16px;justify-content:center">${mascot('100', 'width:90px', { cls: 'stamp' })}<b class="d" style="font-size:26px;color:var(--yellow)">Thu đủ rồi!</b></div>` : `
         <h2 class="d center" style="margin:16px 0 8px;font-size:20px">Ai trả nhanh nhất?</h2>
         <div class="podium">${podium(r2, 2, 70, 'var(--lblue)')}${podium(r1, 1, 98, 'var(--yellow)')}${podium(r3, 3, 52, '#fff')}</div>`}
       </div>
@@ -94,7 +100,9 @@ S.track = {
     got: async (el) => {
       if (!(await confirmSheet(`Đã nhận tiền của ${el.dataset.m}?`, 'Bấm khi bạn thấy tiền về tài khoản hoặc nhận tiền mặt.', 'Đã nhận'))) return;
       await post(`/api/bills/${App.params.id}/received`, { member: el.dataset.m });
-      App.data.t = await api(`/api/bills/${App.params.id}/tracking`); draw(); toast('Đã ghi nhận');
+      const t = await api(`/api/bills/${App.params.id}/tracking`);
+      paidFx(App.data.t, t, false);
+      App.data.t = t; draw(); toast(`Đã ghi nhận ${el.dataset.m} trả`);
     },
     link: async (el) => shareOrCopy(`${location.origin}/pay/${el.dataset.tok}`, `${el.dataset.m} ơi, phần của bạn trong kèo ${App.data.t.title} đây nè:`),
     shareAll: () => {
@@ -110,6 +118,16 @@ S.track = {
     },
   },
 };
+
+/** Có tiền mới về: số chạy từ cũ lên mới, pháo giấy, báo tên người vừa trả. Thu đủ thì ăn mừng to. */
+function paidFx(old, t, announce = true) {
+  if (!old || t.collected <= old.collected) return;
+  App.st.from = { collected: old.collected, remaining: old.remaining };
+  const who = t.ranking.filter((r) => !old.ranking.some((o) => o.member === r.member)).map((r) => r.member);
+  if (announce) toast(who.length ? `${who.join(', ')} vừa trả tiền!` : 'Có tiền mới về!');
+  if (t.settled) setTimeout(() => celebrate(true), 200);
+  else { haptic([10, 40, 10]); confetti({ x: 0.5, y: 0.22, n: 55, spread: 130, power: 0.8 }); }
+}
 
 // ---------- 7. tổng kết tháng (story 9:16) ----------
 const AWARD_STK = { phu_ba: 'lennao', tra_muon: 'gucroi', mon_ruot: 'tang2' };
@@ -136,32 +154,35 @@ S.recap = {
         ${r.bills ? `
         <div style="position:relative;height:176px">
           <span style="font-size:15px;font-weight:700">${esc(r.group.name)} đã đi</span>
-          <div class="d" style="font-size:72px;line-height:.95">${r.bills} kèo</div>
-          <div class="d" style="display:inline-block;margin-top:6px;background:var(--red);color:#fff;border:2.5px solid var(--ink);border-radius:14px;padding:2px 12px;font-size:28px;transform:rotate(-2deg)">${money(r.total)}</div>
+          <div class="d" style="font-size:72px;line-height:.95"><span data-count="${r.bills}" data-fmt="int" data-delay="250" data-dur="700">${r.bills}</span> kèo</div>
+          <div class="d rc-money" style="display:inline-block;margin-top:6px;background:var(--red);color:#fff;border:2.5px solid var(--ink);border-radius:14px;padding:2px 12px;font-size:28px;transform:rotate(-2deg)"><span data-count="${r.total}" data-delay="550" data-dur="900">${money(r.total)}</span></div>
           <span style="display:block;margin-top:6px;font-size:13px;font-weight:600;max-width:180px">≈ ${r.teas} ly trà đào. Không ai cản nổi.</span>
-          <img class="sticker" src="${stk('chaytui')}" alt="" style="position:absolute;right:-10px;top:-10px;width:128px;transform:rotate(8deg)">
+          ${mascot('chaytui', 'position:absolute;right:-10px;top:-10px;width:128px;transform:rotate(8deg)')}
         </div>
         <div style="position:relative;align-self:flex-start;max-width:100%;background:var(--navy);color:#fff;border:3px solid var(--ink);border-radius:18px;box-shadow:0 4px 0 var(--ink);padding:8px 16px;transform:rotate(-1.5deg)">
           <span style="display:block;font-size:11px;font-weight:700;color:var(--yellow-l);letter-spacing:.05em">DANH HIỆU NHÓM</span>
           <span class="d" style="font-size:23px;line-height:1.1">${esc(r.title)}</span>
         </div>
         <div style="position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin-top:4px">${r.awards.map((a, i) => `<div class="award" style="transform:rotate(${[-3, 2, -2][i % 3]}deg)">
-          <img src="${stk(AWARD_STK[a.key])}" alt="" style="width:100%;height:88px">
+          ${mascot(AWARD_STK[a.key], 'width:100%;height:88px', { fx: false })}
           <b style="font-size:10.5px;color:var(--red-t);letter-spacing:.03em">${esc(a.title)}</b>
           <b class="d" style="font-size:18px">${esc(a.who)}</b><span style="font-size:10.5px;color:var(--sec);line-height:1.3">${esc(a.why)}</span></div>`).join('')}</div>
         <div class="row" style="position:relative;margin-top:auto;justify-content:center;gap:6px;font-size:12px;font-weight:800;opacity:.85">
           <img src="${A}img/logo.png" alt="" style="width:22px;height:22px;border-radius:7px;border:2px solid var(--ink)">Chia bill bằng AI bao? · AI nấy trả.</div>`
-        : `<div class="empty" style="margin:auto 0;color:var(--ink)"><img src="${stk('gucroi')}" alt="">Tháng này chưa có kèo nào. Đi kèo đi rồi quay lại xem nha!</div>`}
+        : `<div class="empty" style="margin:auto 0;color:var(--ink)">${mascot('gucroi')}Tháng này chưa có kèo nào. Đi kèo đi rồi quay lại xem nha!</div>`}
       </div>
+      ${r.bills ? '<i hidden data-celebrate="rain" data-celebrate-delay="450"></i>' : ''}
       ${r.months.length > 1 ? `<div class="row" style="flex-wrap:wrap;gap:6px;margin-top:14px">${r.months.slice(0, 6).map((mo) => `<a class="chip big ${mo === r.month ? 'Y' : ''}" style="text-decoration:none;color:var(--ink)" href="#/tong-ket?thang=${mo}">Tháng ${+mo.slice(5)}${mo.slice(0, 4) !== String(new Date().getFullYear()) ? '/' + mo.slice(0, 4) : ''}</a>`).join('')}</div>` : ''}
       ${r.groups.length > 1 ? `<div class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px">${r.groups.map((g) => `<a class="chip big ${g.id === r.group.id ? 'b' : ''}" style="text-decoration:none;color:var(--ink)" href="#/tong-ket?thang=${r.month}&nhom=${g.id}">${esc(g.name)}</a>`).join('')}</div>` : ''}
-      ${r.bills ? `<button class="btn blue full" style="margin-top:16px" data-act="brag">${ico('share', 20, 2.5)}Khoe lên TikTok / Instagram</button>` : ''}
+      ${r.bills ? `<button class="btn blue full shine" style="margin-top:16px" data-act="brag">${ico('share', 20, 2.5)}Khoe lên TikTok / Instagram</button>` : ''}
       ${nav('recap')}
     </div>`;
   },
   act: {
     brag: async () => {
-      busy(true, 'Đang làm ảnh story...', '', 'do');
+      busy(true, 'Đang làm ảnh story', '', 'do');
+      const story = $('#story');
+      story.classList.add('exporting'); // chụp đứng hình, không dính linh vật đang nhảy dở
       try {
         if (!window.html2canvas) await new Promise((res, rej) => { const s = document.createElement('script'); s.src = A + 'vendor/html2canvas.min.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
         const el = $('#story');
@@ -175,7 +196,7 @@ S.recap = {
           const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
           toast('Đã tải ảnh story về máy');
         }
-      } finally { busy(false); }
+      } finally { busy(false); story.classList.remove('exporting'); }
     },
   },
 };

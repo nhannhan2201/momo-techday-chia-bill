@@ -4,6 +4,7 @@ Dùng để thử giao diện, chụp màn hình, quay video dự phòng khi m�
 bản thật chạy bằng `uvicorn app.main:app` với `.env` đầy đủ.
 
     python run_mock_ai.py            # mở http://localhost:8000, đăng nhập nam / demo123
+    MOCK_DELAY=4 python run_mock_ai.py   # giả lập AI chậm 4 giây như thật (để xem màn chờ, quay video)
 
 AI giả lập làm gì:
 - Đọc bill: ảnh đầu tiên của kèo ra bill đồ ăn kèo Lẩu Thái, các bill sau ra bill nước (đúng số liệu đặc tả mục 6).
@@ -14,6 +15,7 @@ AI giả lập làm gì:
 import os
 import re
 import threading
+import time
 
 os.environ.setdefault("SEED_DEMO", "1")
 os.environ.setdefault("DEMO_MODE", "1")
@@ -29,6 +31,7 @@ FOOD = [("Lẩu Thái (lớn)", 1, 289000, 0.95), ("Ba chỉ bò Mỹ", 2, 25800
 DRINKS = [("Trà đào", 5, 175000, 0.97), ("Coca-Cola", 2, 40000, 0.95)]
 DRINK_WORDS = ("tra", "coca", "pepsi", "nuoc", "bia", "sinh to", "ca phe", "tra sua", "soda")
 SAMPLE = "Lẩu với bò chia đều. Nam không ăn tôm. Pizza của Lan với Minh. Huy bao nước."
+DELAY = float(os.getenv("MOCK_DELAY", "0"))  # giây, giả lập thời gian model trả lời
 
 
 def _receipt(items, store_name=None) -> Receipt:
@@ -40,12 +43,14 @@ def _receipt(items, store_name=None) -> Receipt:
 
 
 def fake_ocr(image_paths):
+    time.sleep(DELAY)
     paths = image_paths if isinstance(image_paths, list) else [image_paths]
     first = min(int(m.group(1)) if (m := re.search(r"_image(\d+)\.", p)) else 0 for p in paths)
     return _receipt(FOOD, "Lẩu Thái") if first == 0 else _receipt(DRINKS)
 
 
 def fake_transcribe(audio_path, members=None):
+    time.sleep(DELAY / 2)
     return SAMPLE
 
 
@@ -58,6 +63,7 @@ def _items_matching(words: str, receipt: Receipt) -> list[int]:
 
 
 def fake_parse(utterance: str, receipt: Receipt, members: list[str]) -> SplitPlan:
+    time.sleep(DELAY / 2)
     by = {norm(m).split(" (")[0]: m for m in members}
     who = lambda s: [by[k] for k in by if re.search(rf"(^|\s){re.escape(k)}($|\s)", norm(s))]  # noqa: E731
     plan: dict[int, list[str]] = {}

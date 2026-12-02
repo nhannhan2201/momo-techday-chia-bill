@@ -52,6 +52,7 @@ Chạy thử trên máy, **không cần key AI** (AI giả lập: đọc bill ra
 ```bash
 pip install -r requirements.txt
 python run_mock_ai.py          # mở http://localhost:8000, đăng nhập nam / demo123
+MOCK_DELAY=4 python run_mock_ai.py   # AI giả lập trả lời chậm 4 giây như thật, để xem màn chờ hoặc quay video
 ```
 
 Chạy thật (cần `.env` có key): `SEED_DEMO=1 DEMO_MODE=1 uvicorn app.main:app --port 8000`.
@@ -74,6 +75,7 @@ JavaScript thuần, không cần build. Mỗi màn là một object `{load, view
 | `web/app/social.js` | Tab Nhóm (kết bạn bằng số điện thoại hoặc mã QR, lập nhóm, chi tiết nhóm, làm lại kèo), tab Tôi |
 | `web/app/pay.html`, `pay.js` | Trang người được chia `/pay/<token>`, không cần đăng nhập |
 | `web/app/app.css`, `fonts/`, `img/` | Màu, chữ (Baloo 2, Be Vietnam Pro, tự lưu trữ), logo, sticker |
+| `web/app/motion.css`, `motion.js` | Chuyển động: linh vật cử động theo tính cách (chạm vào linh vật ở trang chủ để nó nhảy và nói), màn chờ AI soi bill có các bước, khung xương khi tải, chuyển màn theo hướng, thẻ hiện lần lượt, số tiền chạy, pháo giấy khi gửi link, có người trả, tổng kết, nút nhấn có lực, sóng âm theo giọng thật. Chỉ dùng CSS và canvas; điện thoại bật "giảm chuyển động" thì tự tắt |
 
 | Màn trong đặc tả | Đường dẫn |
 |---|---|

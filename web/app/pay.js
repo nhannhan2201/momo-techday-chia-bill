@@ -28,10 +28,10 @@ function payView() {
   const d = PAY.d;
   if (PAY.err) {
     return `<div class="screen"><div class="payhead" style="padding-bottom:30px">${payBrand()}</div>
-      <div class="pad stack" style="margin-top:24px"><div class="empty"><img src="${stk('gucroi')}" alt="">${esc(PAY.err)}</div>
+      <div class="pad stack" style="margin-top:24px"><div class="empty">${mascot('gucroi')}${esc(PAY.err)}</div>
       <a class="btn yellow" href="/">Mở AI bao?</a></div></div>`;
   }
-  if (!d) return `<div class="screen"><div class="empty" style="padding-top:40vh"><span class="spin"></span></div></div>`;
+  if (!d) return `<div class="boot"><img src="${A}img/logo.png" alt=""><span class="boot-dots"><i></i><i></i><i></i></span></div>`;
   const code = d.state.code, done = code === 'received';
   const owed = Math.max(0, d.amount - (d.received || 0));
   const lines = payLines(d.detail);
@@ -43,12 +43,12 @@ function payView() {
         <h1 class="d" style="margin:2px 0 0;font-size:34px;line-height:1">Kèo ${esc(d.title.replace(/^Kèo\s+/i, ''))}</h1>
         <span style="font-size:13px;font-weight:600">${dm(d.created)} · ${d.people_count} người${d.group ? `<br>${esc(d.group)}` : ''}</span>
       </div>
-      <img class="sticker" src="${stk(done ? '100' : 'do')}" alt="" style="position:absolute;right:12px;top:58px;width:124px;transform:rotate(7deg)">
+      ${mascot(done ? '100' : 'do', 'position:absolute;right:12px;top:58px;width:124px;transform:rotate(7deg)', { poke: true, cls: done ? 'stamp' + (PAY.justPaid ? ' now' : '') : '' })}
     </div>
     <div class="pad" style="margin-top:-46px;position:relative">
       <div class="receipt">
         <div class="row" style="justify-content:space-between;align-items:baseline"><b style="font-size:15px">Phần của ${esc(d.member)}</b>
-          <span class="money" style="font-size:32px;color:var(--blue)">${money(d.amount)}</span></div>
+          <span class="money" style="font-size:32px;color:var(--blue)" data-count="${d.amount}" data-delay="250">${money(d.amount)}</span></div>
         ${lines.map((l) => `<div class="row" style="justify-content:space-between;font-size:14px;padding:7px 0;border-top:2px dashed var(--line2)"><span class="muted">${esc(l.name)}</span><b>${l.amount < 0 ? '−' : ''}${money(Math.abs(l.amount))}</b></div>`).join('')}
         ${d.received && !done ? `<div class="row" style="justify-content:space-between;font-size:14px;padding:7px 0;border-top:2px dashed var(--line2)"><span class="muted">Đã nhận được</span><b style="color:#0F7A43">−${money(d.received)}</b></div>` : ''}
       </div>
@@ -61,7 +61,7 @@ function payView() {
       : `<div class="row" style="gap:10px">
           ${d.agreed ? `<span class="btn grow" style="box-shadow:none;background:var(--mint);font-size:16px">${ico('check', 18, 3)}Đã đồng ý</span>`
             : `<button class="btn grow" style="font-size:16px" data-act="agree">Đồng ý phần này</button>`}
-          <button class="btn blue" style="flex:1.3;font-size:17px" data-act="transfer">Chuyển ${money(owed)}</button>
+          <button class="btn blue shine" style="flex:1.3;font-size:17px" data-act="transfer">Chuyển ${money(owed)}</button>
         </div>`}
       ${done ? '' : `<div class="card mint qrbox" style="box-shadow:none;border-width:2.5px;padding:10px 12px">
         <img src="/api/pay/${encodeURIComponent(PAY.token)}/qr.png" alt="Mã VietQR chuyển ${money(owed)} cho ${esc(d.payer)}">
@@ -120,8 +120,10 @@ PAY.act = {
   },
   claimed: async () => { await payApi('/paid', 'POST'); closeSheet(); await payLoad(); toast(`Đã báo ${PAY.d.payer}. Cảm ơn bạn!`); },
   simulate: async () => {
-    busy(true, 'Đang giả lập tiền về...', 'Đi qua đúng đường đối soát như webhook ngân hàng', '100');
-    try { await payApi('/simulate', 'POST'); await payLoad(); } finally { busy(false); }
+    busy(true, 'Đang giả lập tiền về', 'Đi qua đúng đường đối soát như webhook ngân hàng', '100');
+    const before = PAY.d.state.code;
+    try { await payApi('/simulate', 'POST'); await payFetch(); } finally { busy(false); }
+    paidNow(before);
   },
   copy: (el) => copy(el.dataset.v),
   // quay lại màn trước trong app (vd danh sách Đang nợ); mở thẳng link thì về trang chủ
@@ -135,9 +137,24 @@ async function payFetch() {
   try { PAY.d = await payApi(); PAY.err = null; } catch (e) { PAY.err = e.message === 'Link không hợp lệ' ? 'Link này không đúng hoặc đã bị xóa. Hỏi lại người tạo kèo nha.' : e.message; }
 }
 async function payLoad() { await payFetch(); payDraw(); }
-function payDraw() {
-  $('#app').innerHTML = payView();
+function payDraw(enter = false) {
+  const root = $('#app');
+  root.innerHTML = payView();
   if (PAY.d) document.title = `Phần của ${PAY.d.member} · Kèo ${PAY.d.title.replace(/^Kèo\s+/i, '')} · AI bao?`;
+  if (enter && !reduced()) {
+    // lần đầu hiện trang: các khối trượt vào lần lượt, số tiền chạy
+    root.classList.add('in', 'e-first');
+    setTimeout(() => root.classList.remove('in', 'e-first'), 1500);
+    enterFx(root);
+  }
+  PAY.justPaid = false;
+}
+/** Vừa trả xong (tiền về hoặc giả lập): đóng dấu 100%, bắn pháo giấy. */
+function paidNow(before) {
+  const now = PAY.d && PAY.d.state.code;
+  PAY.justPaid = now === 'received' && before !== 'received';
+  payDraw();
+  if (now === 'received' && before !== 'received') { celebrate(true); toast('Tiền về rồi! Cảm ơn bạn'); }
 }
 
 window.AIBAO_PAGE = async () => {
@@ -147,12 +164,12 @@ window.AIBAO_PAGE = async () => {
   const me = fetch('/api/me', { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   await payFetch();
   PAY.me = await me;
-  payDraw();
+  payDraw(true);
   // tự cập nhật khi tiền về (webhook ngân hàng đối soát xong)
   setInterval(async () => {
     if (document.hidden || !PAY.d || PAY.d.state.code === 'received' || $('#sheet')) return;
     const before = PAY.d.state.code;
     try { PAY.d = await payApi(); } catch (e) { return; }
-    if (PAY.d.state.code !== before) { payDraw(); if (PAY.d.state.code === 'received') toast('Tiền về rồi! Cảm ơn bạn'); }
+    if (PAY.d.state.code !== before) paidNow(before);
   }, 6000);
 };

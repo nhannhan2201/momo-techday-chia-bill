@@ -33,7 +33,7 @@ S.groups = {
       <header class="top"><h1 style="font-size:30px">Bạn bè và nhóm</h1><button class="iconbtn sh" style="margin-left:auto" data-act="myQr" aria-label="Mã QR kết bạn của tôi">${ico('qr', 20, 2.3)}</button></header>
       <div class="pad stack">
         <div class="card yellow" style="position:relative;padding:14px">
-          <img class="sticker" src="${stk('do')}" alt="" style="position:absolute;right:-6px;top:-30px;width:70px;transform:rotate(8deg)">
+          ${mascot('do', 'position:absolute;right:-6px;top:-30px;width:70px;transform:rotate(8deg)', { fx: false })}
           <b class="d" style="font-size:22px">Kết bạn mới</b>
           <div class="small" style="color:var(--on-y);font-weight:600;margin:2px 0 10px">Nhập số điện thoại hoặc tên đăng nhập để tìm bạn trên AI bao?</div>
           <form class="row" style="gap:8px" onsubmit="return false">
@@ -116,7 +116,7 @@ S.newGroup = {
             <span class="check ${st.sel.has(f.username) ? 'on' : ''}">${st.sel.has(f.username) ? ico('check', 16, 3.2) : ''}</span></button>`).join('') || '<div class="empty">Chưa có bạn nào. Kết bạn ở tab Nhóm trước nha.</div>'}</div>
         </div>
         <div class="card flat row">
-          <img class="sticker" src="${stk('gucroi')}" alt="" style="width:44px">
+          ${mascot('gucroi', 'width:44px', { fx: false })}
           <span class="grow col"><b>Tự nhắc người chưa trả</b><span class="small muted">Sau 24 giờ, AI nhắc khéo giùm bạn</span></span>
           <button class="switch ${st.remind ? 'on' : ''}" data-act="remind" aria-label="Tự nhắc người chưa trả" aria-pressed="${st.remind}"></button>
         </div>
@@ -136,6 +136,7 @@ S.newGroup = {
       if (!name) return toast('Đặt tên nhóm giúp mình nha', true);
       const g = await post('/api/groups', { name, members: [...App.st.sel], icon: App.st.icon, auto_remind: App.st.remind });
       toast('Đã tạo nhóm ' + g.name); go(`#/nhom/${g.id}`);
+      setTimeout(() => celebrate(false), 450);
     },
   },
 };
@@ -160,18 +161,18 @@ S.group = {
         <div class="row"><a href="#/nhom" class="iconbtn" aria-label="Quay lại bạn bè và nhóm">${ico('back', 20)}</a><span class="grow"></span>
           <button class="iconbtn" data-act="settings" aria-label="Cài đặt nhóm">${ico('gear', 20, 2.3)}</button></div>
         <div class="row" style="margin-top:10px;gap:14px">
-          <span class="tile" style="width:76px;height:76px;border-radius:22px;border-width:3px;background:#fff;box-shadow:0 4px 0 var(--ink)"><img src="${stk(g.icon || 'lennao')}" alt=""></span>
+          <span class="tile" style="width:76px;height:76px;border-radius:22px;border-width:3px;background:#fff;box-shadow:0 4px 0 var(--ink)">${mascot(g.icon || 'lennao', 'width:100%;height:100%', { fx: false })}</span>
           <span class="grow col"><b class="d" style="font-size:28px">${esc(g.name)}</b>
             <span class="row" style="gap:8px;margin-top:4px"><span class="avs">${g.members.slice(0, 6).map((m) => av(m.display, 'sm')).join('')}</span><span class="small" style="font-weight:700;color:var(--on-y);margin-left:8px">${g.members.length} thành viên</span></span></span>
         </div>
       </div>
       <div class="pad stack" style="margin-top:16px">
         <div class="row" style="gap:8px;align-items:stretch">
-          <div class="card flat col grow center" style="padding:8px"><span class="small muted">Tháng ${+latest.slice(5)}</span><span class="money" style="font-size:22px">${inMonth.length} kèo</span></div>
-          <div class="card flat col grow center" style="padding:8px"><span class="small muted">Tổng chi</span><span class="money" style="font-size:18px">${money(spent)}</span></div>
-          <div class="card flat col grow center" style="padding:8px"><span class="small muted">Đang chờ thu</span><span class="money" style="font-size:18px;color:var(--red-t)">${money(recv)}</span></div>
+          <div class="card flat col grow center" style="padding:8px"><span class="small muted">Tháng ${+latest.slice(5)}</span><span class="money" style="font-size:22px"><span data-count="${inMonth.length}" data-fmt="int">${inMonth.length}</span> kèo</span></div>
+          <div class="card flat col grow center" style="padding:8px"><span class="small muted">Tổng chi</span><span class="money" style="font-size:18px" data-count="${spent}">${money(spent)}</span></div>
+          <div class="card flat col grow center" style="padding:8px"><span class="small muted">Đang chờ thu</span><span class="money" style="font-size:18px;color:var(--red-t)" data-count="${recv}">${money(recv)}</span></div>
         </div>
-        <div class="row" style="gap:10px"><a class="btn yellow grow sm" href="#/keo/moi/chup?nhom=${g.id}" data-act="newHere">${ico('camera', 18, 2.3)}Chia kèo mới</a><button class="btn grow sm" data-act="remindAll">${ico('bell', 18, 2.3)}Nhắc cả nhóm</button></div>
+        <div class="row" style="gap:10px"><a class="btn yellow grow sm shine" href="#/keo/moi/chup?nhom=${g.id}" data-act="newHere">${ico('camera', 18, 2.3)}Chia kèo mới</a><button class="btn grow sm" data-act="remindAll">${ico('bell', 18, 2.3)}Nhắc cả nhóm</button></div>
         ${bubble('Đi lại quán cũ? Bấm <b>Làm lại kèo này</b> để dùng lại người và cách chia, khỏi chụp bill luôn!')}
         <div class="sec-title"><h2>Các kèo của nhóm</h2>${bills.length > 4 && !st.all ? `<button class="linkbtn" data-act="more">Xem ${bills.length - 4} kèo cũ hơn</button>` : ''}</div>
         ${list.length ? list.map((b) => `<div class="card" style="padding:10px 12px">
@@ -255,14 +256,14 @@ S.me = {
       </div>
       <div class="pad stack" style="margin-top:-44px;position:relative">
         <div class="row" style="gap:8px;align-items:stretch">
-          <div class="card col grow center" style="padding:8px"><span class="money" style="font-size:24px">${s.bills_joined}</span><span class="small muted">Đã chia kèo</span></div>
-          <div class="card col grow center" style="padding:8px"><span class="money" style="font-size:24px">${s.advanced}</span><span class="small muted">Ứng trước</span></div>
-          <div class="card col grow center" style="padding:8px"><span class="money" style="font-size:24px">${s.on_time_pct != null ? s.on_time_pct + '%' : '—'}</span><span class="small muted">Trả đúng hạn</span></div>
+          <div class="card col grow center" style="padding:8px"><span class="money" style="font-size:24px" data-count="${s.bills_joined}" data-fmt="int">${s.bills_joined}</span><span class="small muted">Đã chia kèo</span></div>
+          <div class="card col grow center" style="padding:8px"><span class="money" style="font-size:24px" data-count="${s.advanced}" data-fmt="int">${s.advanced}</span><span class="small muted">Ứng trước</span></div>
+          <div class="card col grow center" style="padding:8px"><span class="money" style="font-size:24px">${s.on_time_pct != null ? `<span data-count="${s.on_time_pct}" data-fmt="int">${s.on_time_pct}</span>%` : '—'}</span><span class="small muted">Trả đúng hạn</span></div>
         </div>
         <div class="card yellow row" style="position:relative;box-shadow:none;border-width:2.5px">
           <span class="grow col"><b class="d" style="font-size:20px">Uy tín trả tiền: ${esc(rep.label)}</b>
             <span class="small" style="color:var(--on-y);font-weight:600">${s.avg_pay_hours != null ? `${s.faster_than_pct != null ? `Bạn trả nhanh hơn ${s.faster_than_pct}% bạn bè, ` : ''}trung bình ${s.avg_pay_hours < 1 ? Math.max(1, Math.round(s.avg_pay_hours * 60)) + ' phút' : Math.round(s.avg_pay_hours) + ' giờ'} sau khi nhận link.` : 'Trả vài kèo là có điểm uy tín nha.'}</span></span>
-          <img class="sticker" src="${stk('100')}" alt="" style="width:74px;margin:-20px -6px -12px 0;transform:rotate(8deg)">
+          ${mascot('100', 'width:74px;margin:-20px -6px -12px 0;transform:rotate(8deg)')}
         </div>
         <div class="sec-title"><h2>Tài khoản nhận tiền</h2><span class="small muted">Bạn bè chuyển vào đây</span></div>
         <div class="card flat" style="padding:4px 14px">

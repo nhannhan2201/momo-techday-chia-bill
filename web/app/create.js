@@ -31,6 +31,7 @@ S.camera = {
       <div class="viewfinder" id="vf">
         <video id="vid" playsinline muted autoplay></video>
         <div class="ph" id="ph"><span class="spin" style="border-color:#fff;border-right-color:transparent"></span>Đang mở máy ảnh...</div>
+        <i class="scanline" aria-hidden="true"></i>
         <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
       </div>
       <p class="center" style="margin:10px 0 0;font-size:13px;color:#D5DDF0">Bill dài thì chụp nhiều ảnh, mình tự ghép lại.</p>
@@ -58,7 +59,8 @@ S.camera = {
       const caps = tr.getCapabilities ? tr.getCapabilities() : {};
       if (!caps.torch) $('#flashBtn').hidden = true;
     } catch (e) {
-      ph.innerHTML = `<img src="${stk('gucroi')}" alt="" style="width:90px">Chưa mở được máy ảnh.<br>Bấm <b>Thư viện</b> để chọn hoặc chụp ảnh bill nhé.`;
+      ph.innerHTML = `${mascot('gucroi', 'width:96px')}Chưa mở được máy ảnh.<br>Bấm <b>Thư viện</b> để chọn hoặc chụp ảnh bill nhé.`;
+      const sl = $('#vf .scanline'); if (sl) sl.hidden = true;
       $('#flashBtn').hidden = true;
     }
   },
@@ -83,13 +85,16 @@ S.camera = {
       const scale = Math.min(1, 1600 / Math.max(vid.videoWidth, vid.videoHeight));
       cv.width = Math.round(vid.videoWidth * scale); cv.height = Math.round(vid.videoHeight * scale);
       cv.getContext('2d').drawImage(vid, 0, 0, cv.width, cv.height);
+      // đèn chớp trắng như máy ảnh thật
+      const fl = document.createElement('i'); fl.className = 'camflash'; $('#vf').appendChild(fl);
+      fl.addEventListener('animationend', () => fl.remove());
+      haptic(15);
       const blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.88));
       addPhotos([blob]);
-      $('#vf').animate([{ opacity: 0.3 }, { opacity: 1 }], { duration: 220 });
     },
     pickFiles: async (el) => { const files = [...el.files]; el.value = ''; if (files.length) addPhotos(await Promise.all(files.map(shrink))); },
     manual: async () => {
-      busy(true, 'Đang tạo kèo nhập tay...', '', 'lennao');
+      busy(true, 'Đang tạo kèo nhập tay', '', 'lennao');
       try {
         const b = await api('/api/bills', { method: 'POST', body: new FormData() });
         App.draft = { ...(App.draft || {}), billId: b.id };
@@ -112,7 +117,7 @@ function addPhotos(blobs) {
     }
     b.photos.push(ph);
   }
-  const cnt = $('#cnt'); if (cnt) { cnt.hidden = false; cnt.textContent = photoCount(d); cnt.animate([{ transform: 'scale(1.5)' }, { transform: 'none' }], { duration: 260 }); }
+  const cnt = $('#cnt'); if (cnt) { cnt.hidden = false; cnt.textContent = photoCount(d); cnt.classList.remove('bump'); void cnt.offsetWidth; cnt.classList.add('bump'); }
   const th = $('#thumbs'); if (th) { th.innerHTML = b.photos.map((p) => `<img src="${p.url}" alt="">`).join(''); th.scrollLeft = th.scrollWidth; }
 }
 async function shrink(file) {
@@ -156,7 +161,7 @@ S.photos = {
           <a class="btn sm grow" style="background:var(--yellow-l)" href="#/keo/moi/chup?bill=new">${ico('plus', 18, 3)}Thêm bill mới</a>
         </div>
       </div>
-      <div class="actbar"><button class="btn blue full" data-act="confirm" ${n ? '' : 'disabled'}>${ico('check', 22, 3)}Xác nhận bill</button></div>
+      <div class="actbar"><button class="btn blue full shine" data-act="confirm" ${n ? '' : 'disabled'}>${ico('check', 22, 3)}Xác nhận bill</button></div>
     </div>`;
   },
   act: {
@@ -179,7 +184,7 @@ S.photos = {
       const fd = new FormData(), order = [];
       d.bills.forEach((b, bi) => b.photos.forEach((p, pi) => { fd.append('image', p.blob, `bill${bi}_${pi}.jpg`); order.push(bi); }));
       fd.append('bill_of', order.join(','));
-      busy(true, 'AI đang đọc bill...', `${photoCount(d)} ảnh · thường mất 5 đến 15 giây`, 'dangnghe');
+      busy(true, 'AI đang soi bill', `${photoCount(d)} ảnh · thường mất 5 đến 15 giây`, 'scan', ['Đọc ảnh bill', 'Tìm tên món và giá', 'Cộng phí phục vụ, VAT']);
       try {
         const b = await api('/api/bills', { method: 'POST', body: fd });
         if (d.billId) api(`/api/bills/${d.billId}`, { method: 'DELETE' }).catch(() => {}); // bỏ bản đọc cũ
@@ -216,6 +221,7 @@ S.items = {
     if (!App.st.bills.some((b) => b.receipt.items.length)) App.st.editing = { bi: 0, ii: -1 };
     draw();
   },
+  after: () => { App.st.flash = null; },
   view: (bill, st) => {
     if (!st.bills) return '<div class="screen"></div>';
     const all = st.bills.flatMap((b) => b.receipt.items);
@@ -246,7 +252,7 @@ S.items = {
             <span class="small muted" style="font-weight:700">${r.items.length} món</span>
           </div>
           <div class="col" style="padding-top:4px">
-            ${r.items.map((it, ii) => (st.editing && st.editing.bi === bi && st.editing.ii === ii) ? editor(bi, ii, it) : `<div class="item ${it.confidence != null && it.confidence < 0.7 ? 'unsure' : ''}">
+            ${r.items.map((it, ii) => (st.editing && st.editing.bi === bi && st.editing.ii === ii) ? editor(bi, ii, it) : `<div class="item ${it.confidence != null && it.confidence < 0.7 ? 'unsure' : ''} ${st.flash === bi + '-' + ii ? 'flash' : ''}">
               <div class="grow col"><span style="font-size:14px;font-weight:700">${esc(it.name)} <span class="muted" style="font-weight:600">×${it.qty || 1}</span></span>
               ${it.confidence != null && it.confidence < 0.7 ? '<span class="chip Y" style="align-self:flex-start;margin-top:2px;font-weight:800">AI chưa chắc, xem lại nha</span>' : ''}</div>
               <span class="money" style="font-size:16px">${money(it.total)}</span>
@@ -264,7 +270,7 @@ S.items = {
       </div>
       <div class="actbar">
         <a class="btn" href="${back}" style="padding:0 14px">Quay lại</a>
-        <button class="btn yellow grow" data-act="next" ${all.length ? '' : 'disabled'}>Tiếp: chia bill${ico('right', 20, 3)}</button>
+        <button class="btn yellow grow shine" data-act="next" ${all.length ? '' : 'disabled'}>Tiếp: chia bill${ico('right', 20, 3)}</button>
       </div>
     </div>`;
   },
@@ -286,6 +292,7 @@ S.items = {
       const it = { name, qty: +$('#e_qty').textContent || 1, total, confidence: 1 };
       const items = App.st.bills[bi].receipt.items;
       if (ii >= 0) items[ii] = it; else items.push(it);
+      App.st.flash = `${bi}-${ii >= 0 ? ii : items.length - 1}`;
       App.st.editing = null;
       await saveReceipt();
     },
@@ -356,8 +363,8 @@ S.people = {
           <div class="row" style="justify-content:space-between"><b class="d" style="font-size:18px">Đi kèo này (${total} người)</b><span class="small" style="font-weight:700;color:var(--on-y)">${whole ? 'Chọn cả nhóm' : 'Tự chọn từng bạn'}</span></div>
           <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px">
             <span class="chip big">${av(App.me.display, 'xs')} Bạn</span>
-            ${[...st.sel].map((u) => `<span class="chip big">${av(names[u] || u, 'xs')} ${esc(names[u] || u)}</span>`).join('')}
-            ${st.guests.map((x, i) => `<span class="chip big" style="background:#fff">${av(x.name, 'xs')} ${esc(x.name)} · chưa dùng app <button class="linkbtn" data-act="rmGuest" data-i="${i}" aria-label="Bỏ ${esc(x.name)}" style="color:var(--red-t)">✕</button></span>`).join('')}
+            ${[...st.sel].map((u) => `<span class="chip big ${st.bumpAll ? 'pop' : ''}" data-pop="${u}">${av(names[u] || u, 'xs')} ${esc(names[u] || u)}</span>`).join('')}
+            ${st.guests.map((x, i) => `<span class="chip big ${st.newGuest && i === st.guests.length - 1 ? 'pop' : ''}" style="background:#fff">${av(x.name, 'xs')} ${esc(x.name)} · chưa dùng app <button class="linkbtn" data-act="rmGuest" data-i="${i}" aria-label="Bỏ ${esc(x.name)}" style="color:var(--red-t)">✕</button></span>`).join('')}
           </div>
         </div>
         <div class="sec-title"><h2>Hoặc chọn từng bạn</h2></div>
@@ -371,16 +378,20 @@ S.people = {
       </div>
       <div class="actbar">
         <a class="btn" href="#/keo/${d.bill.id}/mon" style="padding:0 14px">Quay lại</a>
-        <button class="btn blue grow" data-act="next" ${total >= 2 ? '' : 'disabled'}>${ico('mic', 20, 2.5)}Nói cách chia<span class="badge" style="background:var(--yellow);color:var(--ink)">${total}</span></button>
+        <button class="btn blue grow shine" data-act="next" ${total >= 2 ? '' : 'disabled'}>${ico('mic', 20, 2.5)}Nói cách chia<span class="badge ${st.bump ? 'bump' : ''}" style="background:var(--yellow);color:var(--ink)">${total}</span></button>
       </div>
     </div>`;
   },
-  after: () => { const q = $('#pq'); if (q && App.st.focusQ) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } },
+  after: () => {
+    const q = $('#pq'); if (q && App.st.focusQ) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+    App.st.bump = App.st.bumpAll = App.st.newGuest = false; // hiệu ứng nảy chỉ chạy một lần
+  },
   act: {
     pickGroup: (el) => {
       const g = App.data.groups.find((x) => x.id === el.dataset.id);
       App.st.group = g.id;
       App.st.sel = new Set(g.members.map((m) => m.username).filter((u) => u !== App.me.username));
+      App.st.bump = true; App.st.bumpAll = true;
       App.st.focusQ = false; draw();
     },
     toggle: (el) => {
@@ -388,6 +399,7 @@ S.people = {
       if (s.has(u)) s.delete(u); else s.add(u);
       const g = App.data.groups.find((x) => x.id === App.st.group);
       if (g && ![...s].every((x) => g.members.some((m) => m.username === x))) App.st.group = null;
+      App.st.bump = true;
       App.st.focusQ = false; draw();
     },
     search: (el) => { App.st.q = el.value; App.st.focusQ = true; draw(); },
@@ -400,6 +412,7 @@ S.people = {
         const name = $('#gn').value.trim();
         if (!name) return toast('Nhập tên giúp mình nha', true);
         App.st.guests.push({ name, phone: $('#gp').value.trim() });
+        App.st.newGuest = true; App.st.bump = true;
         closeSheet(); draw();
       },
     }),
@@ -431,7 +444,7 @@ S.voice = {
     const b = App.data;
     if (!b.result && b.members.length >= 2) {
       App.st.splitting = true; draw();
-      try { App.data = await post(`/api/bills/${b.id}/split`, { utterance: b.utterance || 'chia đều' }); } catch (e) { toast(e.message, true); }
+      try { App.data = await post(`/api/bills/${b.id}/split`, { utterance: b.utterance || 'chia đều' }); App.st.fresh = true; } catch (e) { toast(e.message, true); }
       App.st.splitting = false; draw();
     }
   },
@@ -444,7 +457,7 @@ S.voice = {
       ${topBar('Nói cách chia', `#/keo/${b.id}/nguoi`, 'Bước 2/3')}
       <div class="pad stack" style="gap:14px">
         <div class="voice" id="vbox" style="margin-top:14px">
-          <img class="sticker" src="${stk('dangnghe')}" alt="Sticker đang nghe" style="position:absolute;right:-10px;top:-34px;width:100px;transform:rotate(6deg)">
+          ${mascot('dangnghe', 'position:absolute;right:-10px;top:-34px;width:100px;transform:rotate(6deg);z-index:1')}
           <div class="row" style="gap:8px"><span style="width:30px;height:30px;border-radius:15px;background:var(--red);border:2px solid #fff;display:flex;align-items:center;justify-content:center">${ico('mic', 16, 2.5)}</span>
             <b style="font-size:14px" id="vhead" data-idle="${said ? 'Bạn vừa nói' : 'Giữ nút micro rồi nói'}">${said ? 'Bạn vừa nói' : 'Giữ nút micro rồi nói'}</b><span class="small" id="vtime" style="color:#D5DDF0;margin-left:auto;margin-right:70px"></span></div>
           <div class="wave" style="margin-top:8px">${wave}</div>
@@ -453,17 +466,17 @@ S.voice = {
         ${b.status === 'needs_clarification' ? bubble(`<b>Mình chưa chắc chỗ này:</b><br>${b.questions.map(esc).join('<br>')}<br>Nói lại hoặc gõ lại cách chia giúp mình nha.`, 'warn') : ''}
         <div class="row" style="justify-content:space-between;align-items:baseline"><h2 class="d" style="margin:0;font-size:22px">Mình hiểu vậy nè</h2>
           <button class="linkbtn" data-act="type">${ico('keyboard', 16, 2.3)} Gõ chữ</button></div>
-        ${st.splitting ? '<div class="empty"><span class="spin"></span><br>Đang chia...</div>' : res ? b.members.map((m) => {
+        ${st.splitting ? bubble('<span class="typing"><i></i><i></i><i></i></span> Mình đang hiểu cách chia...') : res ? `<div class="stack ${st.fresh ? 'fresh' : ''}" style="gap:14px">` + b.members.map((m) => {
           const det = res.details && res.details[m];
           return `<div class="card flat person"><span>${av(m)}</span><div class="grow">
             <div class="row" style="justify-content:space-between"><b style="font-size:15px">${esc(m)}${m === b.payer ? ' <span class="chip">bạn · trả quán</span>' : ''}</b><span class="money" style="font-size:18px">${money(det ? det.subtotal : res.per_person[m])}</span></div>
             <div class="chips">${chipsFor(det, n) || '<span class="small muted">Không chia món nào</span>'}</div></div></div>`;
-        }).join('') + `<p class="small muted center" style="margin:0">Số trên là tiền món, chưa gồm phí phục vụ và VAT.</p>` : '<div class="empty">Giữ nút micro để nói cách chia nha</div>'}
+        }).join('') + `</div><p class="small muted center" style="margin:0">Số trên là tiền món, chưa gồm phí phục vụ và VAT.</p>` : '<div class="empty">Giữ nút micro để nói cách chia nha</div>'}
       </div>
       <div class="actbar">
         <span class="col" style="align-items:center;gap:4px"><button class="mic" id="mic" aria-label="Giữ để nói">${ico('mic', 30, 2.5)}</button>
           <span class="small" id="miclbl" style="font-weight:800;white-space:nowrap">Giữ để nói</span></span>
-        <a href="#/keo/${b.id}/chot" class="btn yellow grow" style="height:66px;border-radius:20px;box-shadow:0 6px 0 var(--ink);gap:12px" ${b.status === 'ready' ? '' : 'disabled'}>
+        <a href="#/keo/${b.id}/chot" class="btn yellow grow shine ${st.fresh && b.status === 'ready' ? 'wiggle' : ''}" style="height:66px;border-radius:20px;box-shadow:0 6px 0 var(--ink);gap:12px" ${b.status === 'ready' ? '' : 'disabled'}>
           <span style="width:42px;height:42px;border-radius:13px;background:var(--navy);color:var(--yellow);border:2.5px solid var(--ink);display:flex;align-items:center;justify-content:center;transform:rotate(-6deg)">${ico('ledger', 22, 2.3)}</span>
           <span class="col" style="align-items:flex-start;line-height:1"><span style="font-size:27px">Chốt sổ!</span><span style="font-family:var(--body);font-size:11px;font-weight:700">Tính tiền từng người</span></span>
         </a>
@@ -471,6 +484,7 @@ S.voice = {
     </div>`;
   },
   after: () => {
+    App.st.fresh = false; // thẻ kết quả chỉ bật ra một lần sau mỗi lần chia
     const mic = $('#mic');
     if (!mic) return;
     // giữ để nói: không vẽ lại màn khi đang giữ (trên điện thoại, xóa nút đang chạm sẽ làm mất sự kiện thả tay)
@@ -483,6 +497,10 @@ S.voice = {
       ev.preventDefault();
       try { mic.setPointerCapture(ev.pointerId); } catch (e) { /* bỏ qua */ }
       App.st.held = true;
+      // mở bộ xử lý âm thanh ngay trong lúc chạm (iPhone chỉ cho mở khi người dùng vừa bấm) để sóng nhảy theo giọng thật
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC && !App.audioCtx) { try { App.audioCtx = new AC(); } catch (e) { /* bỏ qua */ } }
+      if (App.audioCtx && App.audioCtx.state === 'suspended') App.audioCtx.resume().catch(() => {});
       window.addEventListener('pointerup', stop); window.addEventListener('pointercancel', stop);
       if (!App.st.recording) startRec();
     });
@@ -494,8 +512,8 @@ S.voice = {
       <button class="btn yellow" data-act="send">Chia theo câu này</button>`, {
       send: async () => {
         const u = $('#ut').value.trim() || 'chia đều';
-        closeSheet(); busy(true, 'Mình đang hiểu cách chia...', '', 'dangnghe');
-        try { App.data = await post(`/api/bills/${App.data.id}/split`, { utterance: u }); draw(); } finally { busy(false); }
+        closeSheet(); busy(true, 'Mình đang hiểu cách chia', '', 'dangnghe', ['Hiểu ai ăn món nào', 'Tính tiền từng người']);
+        try { App.data = await post(`/api/bills/${App.data.id}/split`, { utterance: u }); App.st.fresh = true; draw(); } finally { busy(false); }
       },
     }),
   },
@@ -515,8 +533,8 @@ async function startRec() {
     rec = null;
     if (blob.size < 2000) { toast('Giữ lâu hơn một chút rồi nói nha', true); return; }
     const fd = new FormData(); fd.append('audio', blob, `rec.${ext}`);
-    busy(true, 'Mình đang nghe...', 'Đang chép lời và chia tiền', 'dangnghe');
-    try { App.data = await api(`/api/bills/${App.data.id}/voice`, { method: 'POST', body: fd }); draw(); }
+    busy(true, 'Mình đang nghe', '', 'dangnghe', ['Chép lại lời bạn nói', 'Hiểu ai ăn món nào', 'Tính tiền từng người']);
+    try { App.data = await api(`/api/bills/${App.data.id}/voice`, { method: 'POST', body: fd }); App.st.fresh = true; draw(); }
     catch (e) { toast(e.message, true); } finally { busy(false); }
   };
   if (!App.st.held) { // thả tay trước khi micro kịp mở (thường là lần đầu trình duyệt hỏi quyền)
@@ -525,11 +543,41 @@ async function startRec() {
     return;
   }
   rec.start();
+  haptic(12);
   App.st.recording = true; App.st.sec = 0; recUI(true);
+  liveWave(stream);
   App.st.tick = setInterval(() => { App.st.sec++; recUI(true); if (App.st.sec >= 30) stopRec(); }, 1000);
+}
+// sóng âm nhảy theo giọng thật (AnalyserNode). Không hỗ trợ thì giữ sóng chạy sẵn bằng CSS.
+function liveWave(stream) {
+  const ctx = App.audioCtx;
+  const box = $('#vbox'), bars = [...document.querySelectorAll('#vbox .wave i')];
+  if (!ctx || !box || !bars.length || reduced()) return;
+  try {
+    const src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser();
+    an.fftSize = 128; an.smoothingTimeConstant = 0.55; src.connect(an);
+    const buf = new Uint8Array(an.frequencyBinCount);
+    box.classList.add('live');
+    const tick = () => {
+      if (!App.st.recording || !box.isConnected) {
+        box.classList.remove('live'); bars.forEach((b) => { b.style.transform = ''; });
+        try { src.disconnect(); } catch (e) { /* bỏ qua */ }
+        return;
+      }
+      an.getByteFrequencyData(buf);
+      bars.forEach((b, i) => {
+        const k = Math.abs(i - (bars.length - 1) / 2) / (bars.length / 2); // giữa ứng với giọng trầm (mạnh), hai đầu giọng cao
+        const v = buf[1 + Math.floor(k * 14) + (i % 2)] / 255;
+        b.style.transform = `scaleY(${(0.3 + v * 1.25).toFixed(2)})`;
+      });
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  } catch (e) { box.classList.remove('live'); }
 }
 function stopRec() {
   clearInterval(App.st.tick);
+  if (App.st.recording) haptic(8);
   App.st.recording = false;
   if (rec && rec.state !== 'inactive') rec.stop();
   recUI(false);
@@ -561,12 +609,12 @@ S.confirm = {
     return `<div class="screen with-bar" style="background:var(--mint)">
       ${topBar('Chốt số tiền', `#/keo/${bill.id}/cach-chia`, 'Bước 3/3').replace('class="top"', 'class="top" style="background:var(--mint)"')}
       <div class="pad" style="position:relative;margin-top:10px">
-        <img class="sticker" src="${stk('100')}" alt="Sticker 100%!" style="position:absolute;right:6px;top:-26px;width:92px;transform:rotate(8deg);z-index:2">
+        ${mascot('100', 'position:absolute;right:6px;top:-26px;width:92px;transform:rotate(8deg);z-index:2', { cls: 'stamp' })}
         <div class="receipt">
           <button class="linkbtn" data-act="rename" style="display:flex;color:var(--muted);font-size:12px;font-weight:800;letter-spacing:.06em;padding-right:90px;text-align:left" aria-label="Đổi tên kèo">KÈO ${esc((bill.title || 'chưa đặt tên').toUpperCase())} · ${dm(bill.created)} ✎</button>
-          <div class="money" style="font-size:40px;margin-top:2px">${money(r.total)}</div>
+          <div class="money" style="font-size:40px;margin-top:2px"><span data-count="${r.total}" data-delay="350" data-dur="900">${money(r.total)}</span></div>
           <div class="small muted" style="margin-bottom:8px;max-width:240px">${ex ? 'Đã gồm phí phục vụ và VAT, chia theo phần ăn' : 'Chia theo phần ăn của từng người'}</div>
-          ${bill.members.map((m) => `<div class="prow">${av(m, 'sm')}<span class="grow col"><b style="font-size:14px">${esc(m)}${m === bill.payer ? ' (bạn)' : ''}</b>
+          ${bill.members.map((m, i) => `<div class="prow" style="--i:${i}">${av(m, 'sm')}<span class="grow col"><b style="font-size:14px">${esc(m)}${m === bill.payer ? ' (bạn)' : ''}</b>
             <span class="small muted nowrap">${m === bill.payer ? 'Đã trả quán · gồm làm tròn' : esc(describe(r.details && r.details[m] && r.details[m].lines)) || '—'}</span></span>
             <span class="money" style="font-size:19px">${money(r.per_person[m])}</span></div>`).join('')}
         </div>
@@ -578,7 +626,7 @@ S.confirm = {
         </div>
         ${r.warnings && r.warnings.length ? `<div style="margin-top:12px">${bubble(r.warnings.map(esc).join('<br>'), 'warn')}</div>` : ''}
       </div>
-      <div class="actbar" style="background:var(--mint)"><button class="btn blue full" data-act="send" ${pv && others.length ? '' : 'disabled'}>${ico('share', 20, 2.5)}Gửi link cho ${others.length} người</button></div>
+      <div class="actbar" style="background:var(--mint)"><button class="btn blue full shine" data-act="send" ${pv && others.length ? '' : 'disabled'}>${ico('share', 20, 2.5)}Gửi link cho ${others.length} người</button></div>
     </div>`;
   },
   act: {
@@ -590,7 +638,7 @@ S.confirm = {
       App.data.payees = await api('/api/payees'); draw();
     }),
     send: async () => {
-      busy(true, 'Đang gửi link...', '', '100');
+      busy(true, 'Đang gửi link cho mọi người', '', 'do');
       try { await post(`/api/bills/${App.data.bill.id}/request`); App.draft = null; go(`#/keo/${App.data.bill.id}/theo-doi?moi=1`); } finally { busy(false); }
     },
   },
