@@ -1,4 +1,5 @@
 """Prompt cho hai lời gọi model. Sửa ở đây khi muốn cải thiện độ chính xác."""
+from .receipt_terms import prompt_block as _terms_block
 
 OCR_SYSTEM = """Bạn là hệ thống đọc hóa đơn nhà hàng ở Việt Nam.
 Chỉ trả về MỘT đối tượng JSON, không giải thích, không dùng markdown.
@@ -21,6 +22,7 @@ Quy tắc:
   ("0,5" -> 0.5, "1,25" -> 1.25). Không làm tròn.
 - "total" của mỗi món là thành tiền của dòng đó (đã nhân số lượng).
 - "vat", "service_fee" là số tiền (không phải phần trăm) được CỘNG thêm vào tiền món. Không có thì để 0.
+  Có nhiều dòng thuế (ví dụ thuế món ăn 8% và thuế rượu 10%) thì cộng lại vào "vat".
   Hóa đơn ghi giá đã gồm VAT ("đã bao gồm VAT", "trong đó thuế GTGT") thì "vat" = 0.
 - "total" của hóa đơn là ĐÚNG số tiền PHẢI THANH TOÁN in trên hóa đơn ("Tổng thanh toán", "Tổng cộng", "Thành tiền",
   "Số tiền phải trả"...). Chép đúng con số đó, không tự tính lại, không làm tròn. Không thấy thì để null.
@@ -39,9 +41,17 @@ Quy tắc:
   "Thuế giá trị gia tăng", "Tổng số thuế" để báo trong tổng có bao nhiêu thuế. Khi đó "vat" = 0.
 - "confidence" là số từ 0 đến 1: bạn chắc chắn đến đâu về dòng đó (tên, số lượng, thành tiền).
   Chữ mờ, bị che, khó đọc, hoặc số liệu không khớp nhau thì cho dưới 0.7. Đọc rõ ràng thì 0.9 trở lên.
-"""
+- Đừng phân vân lâu: dòng nào không chắc thì ghi số đọc được nhất kèm "confidence" thấp, rồi trả JSON ngay.
+""" + "\n" + _terms_block() + "\n"
 
 OCR_USER = "Đọc hóa đơn trong ảnh và trả về JSON theo khuôn."
+
+# gửi lại khi model trả lời bằng chữ hoặc JSON hỏng
+JSON_ONLY_RETRY = (
+    "Câu trả lời vừa rồi không đúng khuôn. Trả lại ĐÚNG MỘT đối tượng JSON theo khuôn đã cho, không viết gì khác. "
+    "Số tiền là số nguyên không có dấu chấm, dấu phẩy. Chỗ nào mờ, khó đọc thì vẫn ghi số bạn đoán và cho "
+    "\"confidence\" thấp (dưới 0.7); dòng nào không đọc được chút nào thì bỏ qua. Không đọc được tổng thì để null."
+)
 OCR_USER_MULTI = (
     "Các ảnh dưới đây là các phần của CÙNG MỘT hóa đơn (ví dụ phần đầu và phần cuối, theo thứ tự). "
     "Gộp thành một hóa đơn duy nhất theo khuôn. Dòng nào xuất hiện ở cả hai ảnh (do chụp chồng nhau) "

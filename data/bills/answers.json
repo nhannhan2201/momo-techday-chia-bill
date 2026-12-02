@@ -292,5 +292,83 @@
     "discount": 0,
     "vat": 0,
     "total": 525500
+  },
+  "bill_07_haidilao": {
+    "shop": null,
+    "items": null,
+    "note": "Ảnh chụp màn hình nhỏ, mờ, chữ Việt lẫn Trung (合计, 9折). Giá tiền 2.013.000 − giảm 112.000 + thuế món ăn 8% 124.080 + thuế rượu 10% 35.000 = 合计(Tổng tiền) 2.060.080. Giá từng món mờ nên không chấm.",
+    "subtotal": 2013000,
+    "discount": 112000,
+    "vat": 159080,
+    "total": 2060080
+  },
+  "bill_08_bonbao": {
+    "shop": "HẢI SẢN BỐN BAO",
+    "items": [
+      {
+        "name": "Ốc Hương",
+        "qty": 0.5,
+        "price": 550000,
+        "total": 275000
+      },
+      {
+        "name": "Sò Lụa / Sò Mía",
+        "qty": 1,
+        "price": 300000,
+        "total": 300000
+      },
+      {
+        "name": "Nước suối",
+        "qty": 2,
+        "price": 10000,
+        "total": 20000
+      },
+      {
+        "name": "Coca",
+        "qty": 3,
+        "price": 15000,
+        "total": 45000
+      },
+      {
+        "name": "Heineken Silver (Lon)",
+        "qty": 4,
+        "price": 25000,
+        "total": 100000
+      },
+      {
+        "name": "Lẩu Thái",
+        "qty": 1,
+        "price": 350000,
+        "total": 350000
+      },
+      {
+        "name": "Lẩu Hải Sản",
+        "qty": 1,
+        "price": 320000,
+        "total": 320000
+      },
+      {
+        "name": "Cải Xanh Xào Tỏi / Luộc",
+        "qty": 1,
+        "price": 45000,
+        "total": 45000
+      },
+      {
+        "name": "Khoai tây chiên",
+        "qty": 1,
+        "price": 45000,
+        "total": 45000
+      },
+      {
+        "name": "Bắp Chiên Bơ",
+        "qty": 1,
+        "price": 50000,
+        "total": 50000
+      }
+    ],
+    "subtotal": 1550000,
+    "discount": 0,
+    "vat": 0,
+    "total": 1550000
   }
 }

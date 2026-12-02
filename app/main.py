@@ -164,6 +164,18 @@ def _resolve_payee(owner: str, payee_id: str, payload: str, bank_id: str, accoun
     return {"bank_id": bin_, "account_no": account_no.strip(), "account_name": account_name.strip(), "payload": "", "label": ""}
 
 
+def read_error_message(e: Exception) -> str:
+    """Câu báo lỗi cho người dùng khi đọc bill hỏng. Chi tiết kỹ thuật đã nằm trong logs/tool_calls.jsonl."""
+    msg = str(e).lower()
+    busy = ("503", "502", "504", "429", "overloaded", "unavailable", "timeout", "timed out", "connection", "rate limit")
+    if any(k in msg for k in busy):
+        return "Máy AI đọc bill đang bận. Bạn thử lại sau ít phút, hoặc chọn Nhập tay nha."
+    if "transcribe" in msg:
+        return "Mình chưa nghe rõ câu nói. Bạn nói lại hoặc gõ chữ nha."
+    return ("Mình chưa đọc được bill này. Chụp gần, thẳng, đủ sáng và thấy rõ dòng tổng tiền rồi thử lại, "
+            "hoặc chọn Nhập tay nha.")
+
+
 @app.post("/api/bills")
 def create_bill(
     user: dict = Depends(current_user),
@@ -247,7 +259,7 @@ def create_bill(
         try:
             receipts, utterance = pipeline.read_all(bill_images, names, text=text.strip() or None, audio=audio_path)
         except Exception as e:  # noqa: BLE001
-            raise HTTPException(502, f"Không đọc được hóa đơn hoặc giọng nói: {e}") from e
+            raise HTTPException(502, read_error_message(e)) from e
     else:  # nhập tay: một bill trống, người dùng tự thêm món
         bill_images, receipts = [[]], [Receipt(items=[])]
         utterance = text.strip() or pipeline.DEFAULT_UTTERANCE
