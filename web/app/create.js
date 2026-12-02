@@ -1,0 +1,679 @@
+/* Luồng tạo kèo: chụp bill → kiểm tra ảnh → kiểm tra món → chọn người → nói cách chia → chốt số tiền. */
+'use strict';
+
+function ensureDraft() {
+  if (!App.draft) App.draft = { bills: [{ name: 'Bill 1', photos: [] }], sel: 0, groupId: null };
+  return App.draft;
+}
+const photoCount = (d) => d.bills.reduce((s, b) => s + b.photos.length, 0);
+
+// ---------- 2a. khung chụp bill ----------
+let camStream = null;
+S.camera = {
+  skeleton: false,
+  load: async (p) => {
+    const d = ensureDraft();
+    if (p.q.get('nhom')) d.groupId = p.q.get('nhom');
+    if (p.q.get('bill') === 'new') { d.bills.push({ name: `Bill ${d.bills.length + 1}`, photos: [] }); d.sel = d.bills.length - 1; history.replaceState(null, '', '#/keo/moi/chup'); }
+    else if (p.q.get('bill')) d.sel = Math.min(+p.q.get('bill'), d.bills.length - 1);
+    d.retake = p.q.get('re') || null;
+    return null;
+  },
+  view: () => {
+    const d = App.draft, b = d.bills[d.sel];
+    return `<div class="cam">
+      <header class="top">
+        <a href="#" data-act="exit" class="iconbtn" aria-label="Quay lại">${ico('back', 20)}</a>
+        <h1>Chụp bill</h1><span class="step" style="margin-left:auto">Bước 1/3</span>
+        <button class="iconbtn" data-act="flash" aria-label="Bật đèn flash" id="flashBtn">${ico('flash', 20, 2.3)}</button>
+      </header>
+      <div style="padding:0 22px">${bubble(d.retake ? 'Chụp lại ảnh này cho rõ hơn nha!' : `Đặt cả tờ bill vào khung nha! Đang chụp cho <b>${esc(b.name)}</b>.`)}</div>
+      <div class="viewfinder" id="vf">
+        <video id="vid" playsinline muted autoplay></video>
+        <div class="ph" id="ph"><span class="spin" style="border-color:#fff;border-right-color:transparent"></span>Đang mở máy ảnh...</div>
+        <i class="scanline" aria-hidden="true"></i>
+        <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+      </div>
+      <p class="center" style="margin:10px 0 0;font-size:13px;color:#D5DDF0">Bill dài thì chụp nhiều ảnh, mình tự ghép lại.</p>
+      <div class="camsheet stack" style="gap:12px">
+        <div class="seg"><button class="on" type="button">Chụp bill</button><button type="button" data-act="manual">Nhập tay</button></div>
+        <div class="row" style="justify-content:space-between">
+          <label class="btn sm" style="width:96px">${ico('image', 18, 2.3)}Thư viện<input type="file" accept="image/*" multiple class="sr" data-change="pickFiles"></label>
+          <button class="shutter" data-act="shoot" aria-label="Chụp ảnh"><i></i></button>
+          <a href="#/keo/moi/anh" class="btn sm blue" style="width:96px;padding:0 8px" aria-label="Tiếp tục kiểm tra ảnh">Tiếp tục
+            <span class="badge" id="cnt" ${photoCount(d) ? '' : 'hidden'}>${photoCount(d)}</span></a>
+        </div>
+        <div class="thumbs" id="thumbs">${b.photos.map((p) => `<img src="${p.url}" alt="">`).join('')}</div>
+      </div>
+      <canvas id="cv" hidden></canvas>
+    </div>`;
+  },
+  enter: async () => {
+    const ph = $('#ph'), vid = $('#vid');
+    try {
+      camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false });
+      vid.srcObject = camStream;
+      await vid.play().catch(() => {});
+      ph.hidden = true;
+      const tr = camStream.getVideoTracks()[0];
+      const caps = tr.getCapabilities ? tr.getCapabilities() : {};
+      if (!caps.torch) $('#flashBtn').hidden = true;
+    } catch (e) {
+      ph.innerHTML = `${mascot('gucroi', 'width:96px')}Chưa mở được máy ảnh.<br>Bấm <b>Thư viện</b> để chọn hoặc chụp ảnh bill nhé.`;
+      const sl = $('#vf .scanline'); if (sl) sl.hidden = true;
+      $('#flashBtn').hidden = true;
+    }
+  },
+  leave: () => { if (camStream) camStream.getTracks().forEach((t) => t.stop()); camStream = null; },
+  act: {
+    exit: async () => {
+      const d = App.draft;
+      if (d && photoCount(d) && !(await confirmSheet('Bỏ kèo đang chụp?', 'Các ảnh vừa chụp sẽ bị xóa.', 'Bỏ kèo', true))) return;
+      App.draft = null; go('#/');
+    },
+    flash: async (el) => {
+      const tr = camStream && camStream.getVideoTracks()[0];
+      if (!tr) return;
+      el.dataset.on = el.dataset.on ? '' : '1';
+      await tr.applyConstraints({ advanced: [{ torch: !!el.dataset.on }] }).catch(() => toast('Máy này không bật được đèn', true));
+      el.style.background = el.dataset.on ? 'var(--yellow)' : '#fff';
+    },
+    shoot: async () => {
+      const vid = $('#vid');
+      if (!camStream || !vid.videoWidth) return toast('Máy ảnh chưa sẵn sàng, dùng Thư viện nhé', true);
+      const cv = $('#cv');
+      const scale = Math.min(1, 1600 / Math.max(vid.videoWidth, vid.videoHeight));
+      cv.width = Math.round(vid.videoWidth * scale); cv.height = Math.round(vid.videoHeight * scale);
+      cv.getContext('2d').drawImage(vid, 0, 0, cv.width, cv.height);
+      // đèn chớp trắng như máy ảnh thật
+      const fl = document.createElement('i'); fl.className = 'camflash'; $('#vf').appendChild(fl);
+      fl.addEventListener('animationend', () => fl.remove());
+      haptic(15);
+      const blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.88));
+      addPhotos([blob]);
+    },
+    pickFiles: async (el) => { const files = [...el.files]; el.value = ''; if (files.length) addPhotos(await Promise.all(files.map(shrink))); },
+    manual: async () => {
+      busy(true, 'Đang tạo kèo nhập tay', '', 'lennao');
+      try {
+        const b = await api('/api/bills', { method: 'POST', body: new FormData() });
+        App.draft = { ...(App.draft || {}), billId: b.id };
+        go(`#/keo/${b.id}/mon`);
+      } finally { busy(false); }
+    },
+  },
+};
+function addPhotos(blobs) {
+  const d = App.draft, b = d.bills[d.sel];
+  d.dirty = true;
+  for (const blob of blobs) {
+    const ph = { blob, url: URL.createObjectURL(blob) };
+    if (d.retake) {
+      const [bi, pi] = d.retake.split('-').map(Number);
+      const old = d.bills[bi] && d.bills[bi].photos[pi];
+      if (old) { URL.revokeObjectURL(old.url); d.bills[bi].photos[pi] = ph; }
+      d.retake = null;
+      toast('Đã chụp lại ảnh'); go('#/keo/moi/anh'); return;
+    }
+    b.photos.push(ph);
+  }
+  const cnt = $('#cnt'); if (cnt) { cnt.hidden = false; cnt.textContent = photoCount(d); cnt.classList.remove('bump'); void cnt.offsetWidth; cnt.classList.add('bump'); }
+  const th = $('#thumbs'); if (th) { th.innerHTML = b.photos.map((p) => `<img src="${p.url}" alt="">`).join(''); th.scrollLeft = th.scrollWidth; }
+}
+async function shrink(file) {
+  // giảm ảnh lớn xuống ~1600px để tải lên nhanh
+  try {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    if (k >= 1 && file.size < 1.5e6 && file.type === 'image/jpeg') return file;
+    const cv = document.createElement('canvas');
+    cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+    cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+    return await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.88));
+  } catch (e) { return file; }
+}
+
+// ---------- 2b. kiểm tra ảnh bill ----------
+S.photos = {
+  load: async () => { ensureDraft(); return null; },
+  view: () => {
+    const d = App.draft;
+    const n = photoCount(d), nb = d.bills.filter((b) => b.photos.length).length;
+    const tints = ['#FFC530', '#9CC8FF', '#FFB3C7', '#A8E6C9', '#FFD9A8'];
+    return `<div class="screen with-bar">
+      ${topBar('Kiểm tra ảnh', '#/keo/moi/chup', 'Bước 1/3')}
+      <div class="pad stack">
+        ${bubble(n ? `Mình thấy <b>${nb} bill · ${n} ảnh</b>. Ảnh nào chụp sai thì bấm ✕ để xóa, hoặc ⟳ để chụp lại nha!` : 'Chưa có ảnh nào. Chọn một bill rồi bấm <b>Thêm ảnh</b> nhé.')}
+        ${d.bills.map((b, bi) => `<div class="card flat" style="${bi === d.sel ? 'border-width:3px;box-shadow:0 4px 0 var(--ink)' : ''}">
+          <div class="row" style="padding-bottom:8px">
+            <span class="tile" style="width:34px;height:34px;border-radius:10px;background:${tints[bi % 5]}">${bi + 1}</span>
+            <span class="grow col"><b class="d" style="font-size:18px">${esc(b.name)}</b><span class="small muted">${b.photos.length} ảnh</span></span>
+            ${bi === d.sel ? '<span class="chip big Y">Đang chọn</span>' : `<button class="btn xs" data-act="sel" data-i="${bi}">Chọn</button>`}
+          </div>
+          ${b.photos.length ? `<div class="photos">${b.photos.map((p, pi) => `<div class="photo"><img src="${p.url}" alt="Ảnh ${pi + 1} của ${esc(b.name)}">
+            <button class="x" data-act="rm" data-b="${bi}" data-p="${pi}" aria-label="Xóa ảnh ${pi + 1}">${ico('x', 14, 3)}</button>
+            <a class="re" href="#/keo/moi/chup?bill=${bi}&re=${bi}-${pi}" aria-label="Chụp lại ảnh ${pi + 1}">${ico('redo', 14, 3)}</a>
+            <span class="lbl">Ảnh ${pi + 1}${b.photos.length > 1 ? (pi === 0 ? ' · phần đầu' : pi === b.photos.length - 1 ? ' · phần cuối' : '') : ' · cả bill'}</span></div>`).join('')}</div>`
+          : `<div class="empty dash-top">Chưa có ảnh nào. Chọn bill này rồi bấm "Thêm ảnh" bên dưới nha.</div>`}
+        </div>`).join('')}
+        <div class="row">
+          <a class="btn sm grow" href="#/keo/moi/chup?bill=${d.sel}">${ico('plus', 18, 3)}Thêm ảnh vào ${esc(d.bills[d.sel].name)}</a>
+          <a class="btn sm grow" style="background:var(--yellow-l)" href="#/keo/moi/chup?bill=new">${ico('plus', 18, 3)}Thêm bill mới</a>
+        </div>
+      </div>
+      <div class="actbar"><button class="btn blue full shine" data-act="confirm" ${n ? '' : 'disabled'}>${ico('check', 22, 3)}Xác nhận bill</button></div>
+    </div>`;
+  },
+  act: {
+    sel: (el) => { App.draft.sel = +el.dataset.i; draw(); },
+    rm: (el) => {
+      App.draft.dirty = true;
+      const b = App.draft.bills[+el.dataset.b];
+      const [p] = b.photos.splice(+el.dataset.p, 1);
+      if (p) URL.revokeObjectURL(p.url);
+      if (!b.photos.length && App.draft.bills.length > 1) {
+        App.draft.bills.splice(+el.dataset.b, 1);
+        App.draft.bills.forEach((x, i) => { x.name = `Bill ${i + 1}`; });
+        App.draft.sel = 0;
+      }
+      draw();
+    },
+    confirm: async () => {
+      const d = App.draft;
+      if (d.billId && !d.dirty) return go(`#/keo/${d.billId}/mon`); // ảnh không đổi: dùng lại kết quả AI đã đọc
+      const fd = new FormData(), order = [];
+      d.bills.forEach((b, bi) => b.photos.forEach((p, pi) => { fd.append('image', p.blob, `bill${bi}_${pi}.jpg`); order.push(bi); }));
+      fd.append('bill_of', order.join(','));
+      busy(true, 'AI đang soi bill', `${photoCount(d)} ảnh · thường mất 5 đến 15 giây`, 'scan', ['Đọc ảnh bill', 'Tìm tên món và giá', 'Cộng phí phục vụ, VAT']);
+      try {
+        const b = await api('/api/bills', { method: 'POST', body: fd });
+        if (d.billId) api(`/api/bills/${d.billId}`, { method: 'DELETE' }).catch(() => {}); // bỏ bản đọc cũ
+        d.billId = b.id; d.dirty = false;
+        go(`#/keo/${b.id}/mon`);
+      } finally { busy(false); }
+    },
+  },
+};
+
+// ---------- 2c. kiểm tra món AI đọc được ----------
+const sumItems = (r) => r.items.reduce((s, it) => s + (+it.total || 0), 0);
+const extrasOf = (r) => (+r.vat || 0) + (+r.service_fee || 0) - (+r.discount || 0);
+function feeLabel(r) {
+  const sub = sumItems(r), fee = +r.service_fee || 0, vat = +r.vat || 0;
+  const pct = (part, base, word) => {
+    const x = (part * 100) / (base || 1), k = Math.round(x * 2) / 2;
+    return Math.abs(x - k) < 0.05 ? `${word} ${String(k).replace('.', ',')}%` : word;
+  };
+  const parts = [];
+  if (fee) parts.push(pct(fee, sub, 'Phí'));
+  if (vat) parts.push(pct(vat, sub + fee, 'VAT'));
+  if (+r.discount) parts.push('giảm giá');
+  return parts.length ? parts.join(' + ') : 'Không có phí';
+}
+S.items = {
+  load: async (p) => {
+    const bill = await api(`/api/bills/${p.id}`);
+    if (bill.status === 'requested') { setTimeout(() => go(`#/keo/${p.id}/theo-doi`)); throw new Error('Kèo này đã gửi link rồi'); }
+    return bill;
+  },
+  enter: () => {
+    App.st.bills = App.data.bills.map((b) => ({ name: b.name, receipt: JSON.parse(JSON.stringify(b.receipt)) }));
+    if (!App.st.bills.some((b) => b.receipt.items.length)) App.st.editing = { bi: 0, ii: -1 };
+    draw();
+  },
+  after: () => { App.st.flash = null; },
+  view: (bill, st) => {
+    if (!st.bills) return '<div class="screen"></div>';
+    const all = st.bills.flatMap((b) => b.receipt.items);
+    const grand = st.bills.reduce((s, b) => s + sumItems(b.receipt) + extrasOf(b.receipt), 0);
+    const tints = ['#FFC530', '#9CC8FF', '#FFB3C7', '#A8E6C9', '#FFD9A8'];
+    const manual = !(bill.bills || []).some((b) => (b.images || []).length);
+    const back = App.draft && App.draft.billId === bill.id && !manual ? '#/keo/moi/anh' : '#/';
+    const editor = (bi, ii, it) => `<div class="editbox">
+      <div class="row" style="gap:6px">
+        <input class="input grow" id="e_name" value="${esc(it.name)}" placeholder="Tên món" aria-label="Tên món">
+        <span class="qty"><button type="button" data-act="qty" data-d="-1" aria-label="Bớt 1">−</button><b id="e_qty">${it.qty || 1}</b><button type="button" data-act="qty" data-d="1" aria-label="Thêm 1">+</button></span>
+        <input class="input" id="e_price" style="width:96px;text-align:right" inputmode="numeric" value="${it.total ? plainMoney(it.total) : ''}" placeholder="Thành tiền" aria-label="Thành tiền">
+      </div>
+      <div class="row" style="justify-content:flex-end;gap:6px">
+        ${ii >= 0 ? `<button class="btn xs" style="color:var(--red-t)" data-act="del">Xóa món</button>` : `<button class="btn xs" data-act="cancel">Thôi</button>`}
+        <button class="btn xs blue" data-act="save">Lưu</button>
+      </div></div>`;
+    return `<div class="screen with-bar">
+      ${topBar('Kiểm tra món', back, 'Bước 1/3')}
+      <div class="pad stack" style="gap:12px">
+        ${bubble(manual ? 'Kèo nhập tay: thêm từng món và thành tiền giúp mình nha!' : `Mình đọc được <b>${all.length} món</b> từ <b>${st.bills.length} bill</b>. Chỗ nào sai thì bấm nút bút chì để sửa giúp mình nha!`)}
+        ${st.bills.map((b, bi) => {
+          const r = b.receipt, sub = sumItems(r), ex = extrasOf(r);
+          return `<div class="card flat" style="padding:10px 14px">
+          <div class="row" style="padding-bottom:6px;border-bottom:2px dashed var(--line2)">
+            <span class="tile" style="width:30px;height:30px;border-radius:9px;border-width:2px;font-size:15px;background:${tints[bi % 5]}">${bi + 1}</span>
+            <span class="grow d" style="font-size:18px">${esc(b.name)}${r.store ? ` · ${esc(r.store)}` : ''}</span>
+            <span class="small muted" style="font-weight:700">${r.items.length} món</span>
+          </div>
+          <div class="col" style="padding-top:4px">
+            ${r.items.map((it, ii) => (st.editing && st.editing.bi === bi && st.editing.ii === ii) ? editor(bi, ii, it) : `<div class="item ${it.confidence != null && it.confidence < 0.7 ? 'unsure' : ''} ${st.flash === bi + '-' + ii ? 'flash' : ''}">
+              <div class="grow col"><span style="font-size:14px;font-weight:700">${esc(it.name)} <span class="muted" style="font-weight:600">×${it.qty || 1}</span></span>
+              ${it.confidence != null && it.confidence < 0.7 ? '<span class="chip Y" style="align-self:flex-start;margin-top:2px;font-weight:800">AI chưa chắc, xem lại nha</span>' : ''}</div>
+              <span class="money" style="font-size:16px">${money(it.total)}</span>
+              <button class="iconbtn sm" data-act="edit" data-b="${bi}" data-i="${ii}" aria-label="Sửa ${esc(it.name)}">${ico('pen', 16)}</button>
+            </div>`).join('')}
+            ${st.editing && st.editing.bi === bi && st.editing.ii === -1 ? editor(bi, -1, { name: '', qty: 1, total: 0 }) : `<button class="linkbtn" style="text-align:left;padding:8px 0" data-act="add" data-b="${bi}">+ Thêm món AI bỏ sót</button>`}
+          </div>
+          <div style="border-top:2px dashed var(--line2);padding-top:6px;font-size:13px">
+            <div class="row" style="justify-content:space-between"><span class="muted">Tạm tính ${plainMoney(sub)} · ${feeLabel(r)}</span><b>${ex >= 0 ? '' : '−'}${money(Math.abs(ex))}</b></div>
+            <div class="row" style="justify-content:space-between;margin-top:2px"><b>Tổng ${esc(b.name)}</b><span class="money" style="font-size:20px">${money(sub + ex)}</span></div>
+          </div></div>`;
+        }).join('')}
+        <div class="totalbar" style="margin-bottom:4px"><span class="grow col"><b>Cả kèo</b><span class="small" style="color:#D5DDF0">${st.bills.length} bill · ${all.length} món</span></span><span class="money" style="font-size:26px;color:var(--yellow)">${money(grand)}</span></div>
+        <button class="linkbtn" style="align-self:center;color:var(--red-t)" data-act="drop">${ico('x', 14, 3)} Bỏ kèo này</button>
+      </div>
+      <div class="actbar">
+        <a class="btn" href="${back}" style="padding:0 14px">Quay lại</a>
+        <button class="btn yellow grow shine" data-act="next" ${all.length ? '' : 'disabled'}>Tiếp: chia bill${ico('right', 20, 3)}</button>
+      </div>
+    </div>`;
+  },
+  act: {
+    edit: (el) => { App.st.editing = { bi: +el.dataset.b, ii: +el.dataset.i }; draw(); },
+    drop: async () => {
+      if (!(await confirmSheet('Bỏ kèo này?', 'Kèo đang làm dở sẽ bị xóa, chưa ai nhận được gì.', 'Bỏ kèo', true))) return;
+      await api(`/api/bills/${App.data.id}`, { method: 'DELETE' });
+      App.draft = null; toast('Đã bỏ kèo'); go('#/');
+    },
+    add: (el) => { App.st.editing = { bi: +el.dataset.b, ii: -1 }; draw(); setTimeout(() => $('#e_name') && $('#e_name').focus(), 30); },
+    cancel: () => { App.st.editing = null; draw(); },
+    qty: (el) => { const q = $('#e_qty'); q.textContent = Math.max(1, (+q.textContent || 1) + +el.dataset.d); },
+    save: async () => {
+      const { bi, ii } = App.st.editing;
+      const name = $('#e_name').value.trim();
+      const total = +($('#e_price').value.replace(/\D/g, '')) || 0;
+      if (!name || !total) return toast('Nhập tên món và thành tiền nha', true);
+      const it = { name, qty: +$('#e_qty').textContent || 1, total, confidence: 1 };
+      const items = App.st.bills[bi].receipt.items;
+      if (ii >= 0) items[ii] = it; else items.push(it);
+      App.st.flash = `${bi}-${ii >= 0 ? ii : items.length - 1}`;
+      App.st.editing = null;
+      await saveReceipt();
+    },
+    del: async () => {
+      const { bi, ii } = App.st.editing;
+      App.st.bills[bi].receipt.items.splice(ii, 1);
+      App.st.editing = null;
+      await saveReceipt();
+    },
+    next: async () => {
+      if (App.st.editing) return toast('Bấm Lưu món đang sửa trước nha', true);
+      go(`#/keo/${App.data.id}/nguoi`);
+    },
+  },
+};
+async function saveReceipt() {
+  const bills = App.st.bills.map((b) => {
+    const r = b.receipt;
+    return { ...r, total: sumItems(r) + extrasOf(r) }; // tổng in trên bill đổi theo món đã sửa
+  });
+  App.data = await put(`/api/bills/${App.data.id}/receipt`, { bills, names: App.st.bills.map((b) => b.name) });
+  draw();
+  toast('Đã lưu');
+}
+
+// ---------- 2d. ai đi kèo này? ----------
+S.people = {
+  load: async (p) => {
+    const [bill, groups, friends] = await Promise.all([api(`/api/bills/${p.id}`), api('/api/groups'), api('/api/friends')]);
+    return { bill, groups, friends: friends.friends };
+  },
+  enter: () => {
+    const { bill, groups } = App.data, st = App.st, me = App.me.username;
+    const users = Object.values(bill.people || {}).filter((u) => u && u !== me);
+    st.guests = Object.entries(bill.guests || {}).map(([name, g]) => ({ name: name.replace(/ \(khách.*\)$/, ''), phone: g.phone || '' }));
+    if (users.length || st.guests.length) { st.sel = new Set(users); st.group = (bill.group && bill.group.id) || null; }
+    else {
+      const gid = (App.draft && App.draft.groupId) || (groups[0] && groups[0].id);
+      const g = groups.find((x) => x.id === gid);
+      st.group = g ? g.id : null;
+      st.sel = new Set(g ? g.members.map((m) => m.username).filter((u) => u !== me) : []);
+    }
+    st.q = '';
+    draw();
+  },
+  view: (d, st) => {
+    if (!st.sel) return '<div class="screen"></div>';
+    const me = App.me.username;
+    const names = {};
+    d.groups.forEach((g) => g.members.forEach((m) => { names[m.username] = m.display; }));
+    d.friends.forEach((f) => { names[f.username] = f.display; });
+    const g = d.groups.find((x) => x.id === st.group);
+    const whole = g && g.members.filter((m) => m.username !== me).every((m) => st.sel.has(m.username)) && [...st.sel].every((u) => g.members.some((m) => m.username === u));
+    const total = st.sel.size + st.guests.length + 1;
+    const pool = [...new Map([...d.groups.flatMap((x) => x.members).filter((m) => m.username !== me).map((m) => [m.username, m]), ...d.friends.map((f) => [f.username, f])]).values()];
+    const q = st.q.toLowerCase();
+    const shown = pool.filter((f) => !q || f.display.toLowerCase().includes(q) || f.username.includes(q) || (f.phone || '').replace(/\D/g, '').includes(q.replace(/\D/g, '') || '§'));
+    return `<div class="screen with-bar">
+      ${topBar('Ai đi kèo này?', `#/keo/${d.bill.id}/mon`, 'Bước 2/3')}
+      <div class="pad stack" style="gap:12px">
+        ${bubble('Kèo này có ai? Chọn <b>cả nhóm</b> cho nhanh, hoặc tích <b>từng bạn</b> bên dưới nha!')}
+        ${d.groups.length ? `<div class="sec-title"><h2>Chọn nhóm</h2></div>
+        ${d.groups.map((x) => `<button class="card flat row" style="width:100%;text-align:left;${st.group === x.id ? 'border-width:3px;box-shadow:0 4px 0 var(--ink);background:#fff' : ''}" data-act="pickGroup" data-id="${x.id}" aria-pressed="${st.group === x.id}">
+          <span class="tile" style="width:50px;height:50px;background:var(--yellow-l)"><img src="${stk(x.icon || 'lennao')}" alt=""></span>
+          <span class="grow col"><b class="d" style="font-size:17px">${esc(x.name)}</b><span class="small muted nowrap">${x.members.length} người · ${esc(x.members.map((m) => m.display).join(', '))}</span></span>
+          <span class="radio ${st.group === x.id ? 'on' : ''}"></span></button>`).join('')}` : ''}
+        <div class="card yellow" style="box-shadow:none;border-width:2.5px">
+          <div class="row" style="justify-content:space-between"><b class="d" style="font-size:18px">Đi kèo này (${total} người)</b><span class="small" style="font-weight:700;color:var(--on-y)">${whole ? 'Chọn cả nhóm' : 'Tự chọn từng bạn'}</span></div>
+          <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px">
+            <span class="chip big">${av(App.me.display, 'xs')} Bạn</span>
+            ${[...st.sel].map((u) => `<span class="chip big ${st.bumpAll ? 'pop' : ''}" data-pop="${u}">${av(names[u] || u, 'xs')} ${esc(names[u] || u)}</span>`).join('')}
+            ${st.guests.map((x, i) => `<span class="chip big ${st.newGuest && i === st.guests.length - 1 ? 'pop' : ''}" style="background:#fff">${av(x.name, 'xs')} ${esc(x.name)} · chưa dùng app <button class="linkbtn" data-act="rmGuest" data-i="${i}" aria-label="Bỏ ${esc(x.name)}" style="color:var(--red-t)">✕</button></span>`).join('')}
+          </div>
+        </div>
+        <div class="sec-title"><h2>Hoặc chọn từng bạn</h2></div>
+        <input class="input" placeholder="Tìm tên hoặc số điện thoại" aria-label="Tìm bạn tham gia kèo" value="${esc(st.q)}" data-in="search" id="pq">
+        <div class="card flat" style="padding:4px 14px">
+          ${shown.length ? shown.map((f, i) => `<button class="row" style="width:100%;background:none;border:none;padding:9px 0;text-align:left;${i ? 'border-top:2px dashed var(--line2)' : ''}" data-act="toggle" data-u="${f.username}" aria-pressed="${st.sel.has(f.username)}">
+            ${av(f.display, 'sm')}<span class="grow col"><b style="font-size:14px">${esc(f.display)}</b><span class="small muted">${esc(f.phone || '@' + f.username)}</span></span>
+            <span class="check ${st.sel.has(f.username) ? 'on' : ''}">${st.sel.has(f.username) ? ico('check', 16, 3.2) : ''}</span></button>`).join('') : '<div class="empty">Không tìm thấy bạn nào</div>'}
+        </div>
+        <button class="btn sm full" style="border-style:dashed;box-shadow:none" data-act="guest">${ico('plus', 18, 3)}Thêm người chưa dùng app (gửi link)</button>
+      </div>
+      <div class="actbar">
+        <a class="btn" href="#/keo/${d.bill.id}/mon" style="padding:0 14px">Quay lại</a>
+        <button class="btn blue grow shine" data-act="next" ${total >= 2 ? '' : 'disabled'}>${ico('mic', 20, 2.5)}Nói cách chia<span class="badge ${st.bump ? 'bump' : ''}" style="background:var(--yellow);color:var(--ink)">${total}</span></button>
+      </div>
+    </div>`;
+  },
+  after: () => {
+    const q = $('#pq'); if (q && App.st.focusQ) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+    App.st.bump = App.st.bumpAll = App.st.newGuest = false; // hiệu ứng nảy chỉ chạy một lần
+  },
+  act: {
+    pickGroup: (el) => {
+      const g = App.data.groups.find((x) => x.id === el.dataset.id);
+      App.st.group = g.id;
+      App.st.sel = new Set(g.members.map((m) => m.username).filter((u) => u !== App.me.username));
+      App.st.bump = true; App.st.bumpAll = true;
+      App.st.focusQ = false; draw();
+    },
+    toggle: (el) => {
+      const u = el.dataset.u, s = App.st.sel;
+      if (s.has(u)) s.delete(u); else s.add(u);
+      const g = App.data.groups.find((x) => x.id === App.st.group);
+      if (g && ![...s].every((x) => g.members.some((m) => m.username === x))) App.st.group = null;
+      App.st.bump = true;
+      App.st.focusQ = false; draw();
+    },
+    search: (el) => { App.st.q = el.value; App.st.focusQ = true; draw(); },
+    rmGuest: (el) => { App.st.guests.splice(+el.dataset.i, 1); draw(); },
+    guest: () => sheet(`<h2>Thêm người chưa dùng app</h2><p class="muted" style="margin:0">Họ sẽ nhận link trả tiền (mở bằng trình duyệt, không cần cài app).</p>
+      <label class="field">Tên<input class="input" id="gn" placeholder="vd: Tú"></label>
+      <label class="field">Số điện thoại (không bắt buộc)<input class="input" id="gp" type="tel" inputmode="tel" placeholder="0901 234 567"></label>
+      <button class="btn yellow" data-act="addGuest">Thêm vào kèo</button>`, {
+      addGuest: () => {
+        const name = $('#gn').value.trim();
+        if (!name) return toast('Nhập tên giúp mình nha', true);
+        App.st.guests.push({ name, phone: $('#gp').value.trim() });
+        App.st.newGuest = true; App.st.bump = true;
+        closeSheet(); draw();
+      },
+    }),
+    next: async () => {
+      const st = App.st;
+      await put(`/api/bills/${App.data.bill.id}/people`, { group_id: st.group, usernames: [...st.sel], guests: st.guests });
+      go(`#/keo/${App.data.bill.id}/cach-chia`);
+    },
+  },
+};
+
+// ---------- 3. nói cách chia ----------
+let rec = null;
+function markNames(text, names) {
+  let h = esc(text);
+  [...names].sort((a, b) => b.length - a.length).forEach((n) => {
+    const e = esc(n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    h = h.replace(new RegExp(`(^|[^\\p{L}])(${e})(?![\\p{L}])`, 'giu'), '$1<mark>$2</mark>');
+  });
+  return h;
+}
+function chipsFor(detail, nMembers) {
+  if (!detail) return '';
+  return detail.lines.map((l) => `<span class="chip ${l.share_den === 1 && nMembers > 1 ? 'Y' : ''}" style="font-size:12px;padding:1px 8px">${esc(shortName(l.name))} ${l.share_den === 1 && nMembers > 1 ? '(bao)' : fracText(l.share_num, l.share_den)}</span>`).join('');
+}
+S.voice = {
+  load: async (p) => api(`/api/bills/${p.id}`),
+  enter: async () => {
+    const b = App.data;
+    if (!b.result && b.members.length >= 2) {
+      App.st.splitting = true; draw();
+      try { App.data = await post(`/api/bills/${b.id}/split`, { utterance: b.utterance || 'chia đều' }); App.st.fresh = true; } catch (e) { toast(e.message, true); }
+      App.st.splitting = false; draw();
+    }
+  },
+  leave: () => { if (rec) { try { rec.stop(); } catch (e) { /* bỏ qua */ } rec = null; } },
+  view: (b, st) => {
+    const said = b.utterance && b.utterance.trim().toLowerCase() !== 'chia đều';
+    const res = b.result, n = b.members.length;
+    const wave = Array.from({ length: 30 }, (_, i) => `<i style="height:${8 + ((i * 37) % 22)}px;animation-delay:${(i % 7) * 0.08}s"></i>`).join('');
+    return `<div class="screen with-bar">
+      ${topBar('Nói cách chia', `#/keo/${b.id}/nguoi`, 'Bước 2/3')}
+      <div class="pad stack" style="gap:14px">
+        <div class="voice" id="vbox" style="margin-top:14px">
+          ${mascot('dangnghe', 'position:absolute;right:-10px;top:-34px;width:100px;transform:rotate(6deg);z-index:1')}
+          <div class="row" style="gap:8px"><span style="width:30px;height:30px;border-radius:15px;background:var(--red);border:2px solid #fff;display:flex;align-items:center;justify-content:center">${ico('mic', 16, 2.5)}</span>
+            <b style="font-size:14px" id="vhead" data-idle="${said ? 'Bạn vừa nói' : 'Giữ nút micro rồi nói'}">${said ? 'Bạn vừa nói' : 'Giữ nút micro rồi nói'}</b><span class="small" id="vtime" style="color:#D5DDF0;margin-left:auto;margin-right:70px"></span></div>
+          <div class="wave" style="margin-top:8px">${wave}</div>
+          <q>${said ? markNames(b.utterance, b.members) : 'Ví dụ: <mark>Lẩu</mark> với bò chia đều. <mark>Nam</mark> không ăn tôm. <mark>Huy</mark> bao nước.'}</q>
+        </div>
+        ${b.status === 'needs_clarification' ? bubble(`<b>Mình chưa chắc chỗ này:</b><br>${b.questions.map(esc).join('<br>')}<br>Nói lại hoặc gõ lại cách chia giúp mình nha.`, 'warn') : ''}
+        <div class="row" style="justify-content:space-between;align-items:baseline"><h2 class="d" style="margin:0;font-size:22px">Mình hiểu vậy nè</h2>
+          <button class="linkbtn" data-act="type">${ico('keyboard', 16, 2.3)} Gõ chữ</button></div>
+        ${st.splitting ? bubble('<span class="typing"><i></i><i></i><i></i></span> Mình đang hiểu cách chia...') : res ? `<div class="stack ${st.fresh ? 'fresh' : ''}" style="gap:14px">` + b.members.map((m) => {
+          const det = res.details && res.details[m];
+          return `<div class="card flat person"><span>${av(m)}</span><div class="grow">
+            <div class="row" style="justify-content:space-between"><b style="font-size:15px">${esc(m)}${m === b.payer ? ' <span class="chip">bạn · trả quán</span>' : ''}</b><span class="money" style="font-size:18px">${money(det ? det.subtotal : res.per_person[m])}</span></div>
+            <div class="chips">${chipsFor(det, n) || '<span class="small muted">Không chia món nào</span>'}</div></div></div>`;
+        }).join('') + `</div><p class="small muted center" style="margin:0">Số trên là tiền món, chưa gồm phí phục vụ và VAT.</p>` : '<div class="empty">Giữ nút micro để nói cách chia nha</div>'}
+      </div>
+      <div class="actbar">
+        <span class="col" style="align-items:center;gap:4px"><button class="mic" id="mic" aria-label="Giữ để nói">${ico('mic', 30, 2.5)}</button>
+          <span class="small" id="miclbl" style="font-weight:800;white-space:nowrap">Giữ để nói</span></span>
+        <a href="#/keo/${b.id}/chot" class="btn yellow grow shine ${st.fresh && b.status === 'ready' ? 'wiggle' : ''}" style="height:66px;border-radius:20px;box-shadow:0 6px 0 var(--ink);gap:12px" ${b.status === 'ready' ? '' : 'disabled'}>
+          <span style="width:42px;height:42px;border-radius:13px;background:var(--navy);color:var(--yellow);border:2.5px solid var(--ink);display:flex;align-items:center;justify-content:center;transform:rotate(-6deg)">${ico('ledger', 22, 2.3)}</span>
+          <span class="col" style="align-items:flex-start;line-height:1"><span style="font-size:27px">Chốt sổ!</span><span style="font-family:var(--body);font-size:11px;font-weight:700">Tính tiền từng người</span></span>
+        </a>
+      </div>
+    </div>`;
+  },
+  after: () => {
+    App.st.fresh = false; // thẻ kết quả chỉ bật ra một lần sau mỗi lần chia
+    const mic = $('#mic');
+    if (!mic) return;
+    // giữ để nói: không vẽ lại màn khi đang giữ (trên điện thoại, xóa nút đang chạm sẽ làm mất sự kiện thả tay)
+    const stop = () => {
+      window.removeEventListener('pointerup', stop); window.removeEventListener('pointercancel', stop);
+      App.st.held = false;
+      if (App.st.recording) stopRec();
+    };
+    mic.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      try { mic.setPointerCapture(ev.pointerId); } catch (e) { /* bỏ qua */ }
+      App.st.held = true;
+      // mở bộ xử lý âm thanh ngay trong lúc chạm (iPhone chỉ cho mở khi người dùng vừa bấm) để sóng nhảy theo giọng thật
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC && !App.audioCtx) { try { App.audioCtx = new AC(); } catch (e) { /* bỏ qua */ } }
+      if (App.audioCtx && App.audioCtx.state === 'suspended') App.audioCtx.resume().catch(() => {});
+      window.addEventListener('pointerup', stop); window.addEventListener('pointercancel', stop);
+      if (!App.st.recording) startRec();
+    });
+    mic.addEventListener('contextmenu', (e) => e.preventDefault());
+  },
+  act: {
+    type: () => sheet(`<h2>Gõ cách chia</h2>
+      <textarea class="input" id="ut" placeholder="Ví dụ: Lẩu với bò chia đều 5 người. Nam không ăn tôm. Huy bao nước.">${esc(App.data.utterance && App.data.utterance !== 'chia đều' ? App.data.utterance : '')}</textarea>
+      <button class="btn yellow" data-act="send">Chia theo câu này</button>`, {
+      send: async () => {
+        const u = $('#ut').value.trim() || 'chia đều';
+        closeSheet(); busy(true, 'Mình đang hiểu cách chia', '', 'dangnghe', ['Hiểu ai ăn món nào', 'Tính tiền từng người']);
+        try { App.data = await post(`/api/bills/${App.data.id}/split`, { utterance: u }); App.st.fresh = true; draw(); } finally { busy(false); }
+      },
+    }),
+  },
+};
+async function startRec() {
+  if (!navigator.mediaDevices || !window.MediaRecorder) return toast('Trình duyệt chưa ghi âm được, bấm "Gõ chữ" nhé', true);
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { App.st.held = false; return toast('Bạn cho phép dùng micro giúp mình nha', true); }
+  const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].find((t) => MediaRecorder.isTypeSupported(t)) || '';
+  const chunks = [];
+  rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  rec.onstop = async () => {
+    stream.getTracks().forEach((t) => t.stop());
+    const blob = new Blob(chunks, { type: rec.mimeType || type || 'audio/webm' });
+    const ext = (blob.type.includes('mp4') ? 'mp4' : blob.type.includes('ogg') ? 'ogg' : 'webm');
+    rec = null;
+    if (blob.size < 2000) { toast('Giữ lâu hơn một chút rồi nói nha', true); return; }
+    const fd = new FormData(); fd.append('audio', blob, `rec.${ext}`);
+    busy(true, 'Mình đang nghe', '', 'dangnghe', ['Chép lại lời bạn nói', 'Hiểu ai ăn món nào', 'Tính tiền từng người']);
+    try { App.data = await api(`/api/bills/${App.data.id}/voice`, { method: 'POST', body: fd }); App.st.fresh = true; draw(); }
+    catch (e) { toast(e.message, true); } finally { busy(false); }
+  };
+  if (!App.st.held) { // thả tay trước khi micro kịp mở (thường là lần đầu trình duyệt hỏi quyền)
+    stream.getTracks().forEach((t) => t.stop()); rec = null;
+    toast('Micro sẵn sàng rồi. Giữ nút đỏ trong lúc nói nha');
+    return;
+  }
+  rec.start();
+  haptic(12);
+  App.st.recording = true; App.st.sec = 0; recUI(true);
+  liveWave(stream);
+  App.st.tick = setInterval(() => { App.st.sec++; recUI(true); if (App.st.sec >= 30) stopRec(); }, 1000);
+}
+// sóng âm nhảy theo giọng thật (AnalyserNode). Không hỗ trợ thì giữ sóng chạy sẵn bằng CSS.
+function liveWave(stream) {
+  const ctx = App.audioCtx;
+  const box = $('#vbox'), bars = [...document.querySelectorAll('#vbox .wave i')];
+  if (!ctx || !box || !bars.length || reduced()) return;
+  try {
+    const src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser();
+    an.fftSize = 128; an.smoothingTimeConstant = 0.55; src.connect(an);
+    const buf = new Uint8Array(an.frequencyBinCount);
+    box.classList.add('live');
+    const tick = () => {
+      if (!App.st.recording || !box.isConnected) {
+        box.classList.remove('live'); bars.forEach((b) => { b.style.transform = ''; });
+        try { src.disconnect(); } catch (e) { /* bỏ qua */ }
+        return;
+      }
+      an.getByteFrequencyData(buf);
+      bars.forEach((b, i) => {
+        const k = Math.abs(i - (bars.length - 1) / 2) / (bars.length / 2); // giữa ứng với giọng trầm (mạnh), hai đầu giọng cao
+        const v = buf[1 + Math.floor(k * 14) + (i % 2)] / 255;
+        b.style.transform = `scaleY(${(0.3 + v * 1.25).toFixed(2)})`;
+      });
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  } catch (e) { box.classList.remove('live'); }
+}
+function stopRec() {
+  clearInterval(App.st.tick);
+  if (App.st.recording) haptic(8);
+  App.st.recording = false;
+  if (rec && rec.state !== 'inactive') rec.stop();
+  recUI(false);
+}
+function recUI(on) {
+  const box = $('#vbox'), mic = $('#mic'), head = $('#vhead'), tm = $('#vtime'), lbl = $('#miclbl');
+  if (box) box.classList.toggle('rec', on);
+  if (mic) mic.classList.toggle('rec', on);
+  if (head) head.textContent = on ? 'Đang nghe...' : head.dataset.idle;
+  if (tm) tm.textContent = on ? '0:' + String(App.st.sec || 0).padStart(2, '0') : '';
+  if (lbl) lbl.textContent = on ? 'Thả để gửi' : 'Giữ để nói';
+}
+
+// ---------- 4. chốt số tiền ----------
+function describe(lines) {
+  return [...new Set((lines || []).map((l) => shortName(l.name).split(' ').slice(0, 2).join(' ').toLowerCase()))].join(', ');
+}
+S.confirm = {
+  load: async (p) => {
+    const [bill, payees] = await Promise.all([api(`/api/bills/${p.id}`), api('/api/payees')]);
+    if (bill.status === 'requested') { setTimeout(() => go(`#/keo/${p.id}/theo-doi`)); throw new Error('Kèo đã gửi link rồi'); }
+    if (bill.status !== 'ready') { setTimeout(() => go(`#/keo/${p.id}/cach-chia`)); throw new Error('Cần chia xong trước khi chốt'); }
+    return { bill, payees };
+  },
+  view: ({ bill, payees }) => {
+    const r = bill.result, others = bill.members.filter((m) => m !== bill.payer);
+    const ex = extrasOf(bill.receipt);
+    const pv = bill.payee_view;
+    return `<div class="screen with-bar" style="background:var(--mint)">
+      ${topBar('Chốt số tiền', `#/keo/${bill.id}/cach-chia`, 'Bước 3/3').replace('class="top"', 'class="top" style="background:var(--mint)"')}
+      <div class="pad" style="position:relative;margin-top:10px">
+        ${mascot('100', 'position:absolute;right:6px;top:-26px;width:92px;transform:rotate(8deg);z-index:2', { cls: 'stamp' })}
+        <div class="receipt">
+          <button class="linkbtn" data-act="rename" style="display:flex;color:var(--muted);font-size:12px;font-weight:800;letter-spacing:.06em;padding-right:90px;text-align:left" aria-label="Đổi tên kèo">KÈO ${esc((bill.title || 'chưa đặt tên').toUpperCase())} · ${dm(bill.created)} ✎</button>
+          <div class="money" style="font-size:40px;margin-top:2px"><span data-count="${r.total}" data-delay="350" data-dur="900">${money(r.total)}</span></div>
+          <div class="small muted" style="margin-bottom:8px;max-width:240px">${ex ? 'Đã gồm phí phục vụ và VAT, chia theo phần ăn' : 'Chia theo phần ăn của từng người'}</div>
+          ${bill.members.map((m, i) => `<div class="prow" style="--i:${i}">${av(m, 'sm')}<span class="grow col"><b style="font-size:14px">${esc(m)}${m === bill.payer ? ' (bạn)' : ''}</b>
+            <span class="small muted nowrap">${m === bill.payer ? 'Đã trả quán · gồm làm tròn' : esc(describe(r.details && r.details[m] && r.details[m].lines)) || '—'}</span></span>
+            <span class="money" style="font-size:19px">${money(r.per_person[m])}</span></div>`).join('')}
+        </div>
+        ${zigzag()}
+        <div class="card flat row" style="margin-top:16px;padding:10px 12px">
+          <span class="tile" style="width:38px;height:38px;background:var(--yellow)">${ico('wallet', 20, 2.3)}</span>
+          <span class="grow col">${pv ? `<span class="small muted">Tiền về tài khoản của bạn</span><b style="font-size:14px">${esc(pv.bank_name)} · ${esc(pv.account_masked)}</b>` : `<b style="font-size:14px;color:var(--red-t)">Chưa có tài khoản nhận tiền</b><span class="small muted">Thêm một tài khoản để bạn bè chuyển vào</span>`}</span>
+          <button class="btn xs" data-act="payee">${pv ? 'Đổi' : 'Thêm'}</button>
+        </div>
+        ${r.warnings && r.warnings.length ? `<div style="margin-top:12px">${bubble(r.warnings.map(esc).join('<br>'), 'warn')}</div>` : ''}
+      </div>
+      <div class="actbar" style="background:var(--mint)"><button class="btn blue full shine" data-act="send" ${pv && others.length ? '' : 'disabled'}>${ico('share', 20, 2.5)}Gửi link cho ${others.length} người</button></div>
+    </div>`;
+  },
+  act: {
+    rename: () => sheet(`<h2>Tên kèo</h2><input class="input" id="tt" value="${esc(App.data.bill.title || '')}" placeholder="vd: Lẩu Thái"><button class="btn yellow" data-act="ok">Lưu</button>`, {
+      ok: async () => { App.data.bill = await api(`/api/bills/${App.data.bill.id}`, { method: 'PATCH', json: { title: $('#tt').value } }); closeSheet(); draw(); },
+    }),
+    payee: () => payeeSheet(App.data.payees, async (body) => {
+      App.data.bill = await put(`/api/bills/${App.data.bill.id}/payee`, body);
+      App.data.payees = await api('/api/payees'); draw();
+    }),
+    send: async () => {
+      busy(true, 'Đang gửi link cho mọi người', '', 'do');
+      try { await post(`/api/bills/${App.data.bill.id}/request`); App.draft = null; go(`#/keo/${App.data.bill.id}/theo-doi?moi=1`); } finally { busy(false); }
+    },
+  },
+};
+
+// bảng chọn hoặc thêm tài khoản nhận tiền (dùng ở Chốt số tiền và tab Tôi)
+async function payeeSheet(list, onPick) {
+  const banks = await api('/api/banks');
+  sheet(`<h2>Tài khoản nhận tiền</h2>
+    ${list.map((p) => `<button class="card flat row" style="width:100%;text-align:left" data-act="pick" data-id="${p.id}">
+      <span class="tile" style="width:38px;height:38px;background:var(--lblue)">${ico('wallet', 20, 2.3)}</span>
+      <span class="grow col"><b style="font-size:14px">${esc(p.bank_name)} · ${esc(p.account_masked)}</b><span class="small muted">${esc(p.label)}${p.is_default ? ' · Mặc định' : ''}</span></span></button>`).join('')}
+    <div class="card flat stack" style="gap:10px">
+      <b>Thêm tài khoản mới</b>
+      <label class="btn sm" style="border-style:dashed;box-shadow:none">${ico('qr', 18, 2.3)}Chụp mã QR nhận tiền<input type="file" accept="image/*" class="sr" data-change="qr"></label>
+      <div class="small muted center">hoặc nhập tay</div>
+      <select class="input" id="pb" aria-label="Ngân hàng">${banks.map((b) => `<option value="${b.code}">${esc(b.name)}</option>`).join('')}</select>
+      <input class="input" id="pn" inputmode="numeric" placeholder="Số tài khoản" aria-label="Số tài khoản">
+      <input class="input" id="pa" placeholder="Tên chủ tài khoản (không bắt buộc)" aria-label="Tên chủ tài khoản">
+      <button class="btn yellow" data-act="addManual">Lưu và dùng tài khoản này</button>
+    </div>`, {
+    pick: async (el) => { closeSheet(); await onPick({ payee_id: el.dataset.id }); toast('Đã đổi tài khoản nhận tiền'); },
+    qr: async (el) => {
+      const f = el.files[0]; if (!f) return;
+      const fd = new FormData(); fd.append('label', 'Tài khoản từ mã QR'); fd.append('image', f, f.name || 'qr.jpg');
+      const p = await api('/api/payees', { method: 'POST', body: fd });
+      closeSheet(); await onPick({ payee_id: p.id }); toast(`Đã thêm ${p.bank_name} ${p.account_masked}`);
+    },
+    addManual: async () => {
+      const fd = new FormData();
+      const b = banks.find((x) => x.code === $('#pb').value);
+      fd.append('label', `${b ? b.name : 'Ngân hàng'} của tôi`); fd.append('bank', $('#pb').value);
+      fd.append('account_no', $('#pn').value.replace(/\s/g, '')); fd.append('account_name', $('#pa').value);
+      const p = await api('/api/payees', { method: 'POST', body: fd });
+      closeSheet(); await onPick({ payee_id: p.id }); toast(`Đã thêm ${p.bank_name} ${p.account_masked}`);
+    },
+  });
+}

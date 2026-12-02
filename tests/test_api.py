@@ -19,6 +19,8 @@ def app_(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)  # thư mục uploads nằm trong tmp
     monkeypatch.setattr(llm, "ocr_receipt", lambda path: RECEIPT)
     monkeypatch.setattr(llm, "transcribe", lambda path, members=None: "chia đều")
+    # mặc định model hiểu câu chia trả về "chia đều"; test nào cần cách chia khác thì tự thay
+    monkeypatch.setattr(llm, "parse_split", lambda u, r, m: SplitPlan())
     from app.main import app
 
     return app

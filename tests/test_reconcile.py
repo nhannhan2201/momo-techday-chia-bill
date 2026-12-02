@@ -5,7 +5,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from src import llm
-from src.schemas import Item, Receipt
+from src.schemas import SplitPlan, Item, Receipt
 
 RECEIPT = Receipt(items=[Item(name="Lẩu", total=400000), Item(name="Bia", total=200000)], vat=0, total=600000)
 PW = "matkhau1"
@@ -22,6 +22,8 @@ def w(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(llm, "ocr_receipt", lambda path: RECEIPT)
     monkeypatch.setattr(llm, "transcribe", lambda path, members=None: "chia đều")
+    # mặc định model hiểu câu chia trả về "chia đều"; test nào cần cách chia khác thì tự thay
+    monkeypatch.setattr(llm, "parse_split", lambda u, r, m: SplitPlan())
     from app.main import app
 
     def user(name, display):

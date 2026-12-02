@@ -1,6 +1,6 @@
-# Trợ lý chia bill (hướng A: AI chia, mỗi người tự chuyển qua VietQR)
+# AI bao? · Trợ lý chia bill (AI nấy trả.)
 
-Luồng: ảnh hóa đơn + giọng nói/chữ → AI hiểu → code tính tiền → gửi link riêng cho từng người, mỗi link có mã VietQR → người trả quét mã và bấm "Tôi đã chuyển" → người nhận bấm "Đã nhận".
+Luồng: chụp bill → AI đọc món → nói (hoặc gõ) cách chia → code tính tiền từng người → gửi link riêng cho từng người, mỗi link có mã VietQR đúng số tiền → tiền về đúng mã thì tự đánh dấu đã trả (hoặc người nhận bấm "Đã nhận").
 
 ```
 ảnh ──► Model 1 read_receipt ─┐
@@ -8,8 +8,9 @@ Luồng: ảnh hóa đơn + giọng nói/chữ → AI hiểu → code tính ti�
 giọng ─► Model 3 transcribe ──┘
 ```
 
-> **Đồng đội đọc phần [Tiến độ so với kế hoạch](#tiến-độ-so-với-kế-hoạch) và [Lời khuyên](#lời-khuyên-cho-đồng-đội) trước.**
-> Sản phẩm cuối là **app Android viết bằng Jetpack Compose**, gọi backend này qua API. Giao diện web trong `web/` chỉ là bản thử và đường dự phòng cho người chưa cài app.
+> **Bản thi vòng loại là web app chạy trên trình duyệt điện thoại** (`web/app/`, giao diện hoạt hình theo mockup, đủ 16 màn của đặc tả). Giám khảo mở link là dùng, không cần cài.
+> Đồng đội đọc [Web app](#web-app-giao-diện-chính), [Deploy](#deploy-cho-giám-khảo-dùng-online), [Tiến độ](#tiến-độ-so-với-kế-hoạch) và [Lời khuyên](#lời-khuyên-cho-đồng-đội) trước.
+> Backend dùng chung một API, nên app Android (Jetpack Compose) vẫn làm thêm được sau mà không sửa máy chủ.
 
 AI chỉ **hiểu** (ra JSON, không ra số tiền). `src/calc.py` tính tiền, tổng luôn khớp từng đồng.
 Nếu Model 2 có câu hỏi thì bill ở trạng thái `needs_clarification` và **không gửi được yêu cầu** cho đến khi người dùng sửa câu chia.
@@ -44,6 +45,65 @@ uvicorn app.main:app --reload --port 8000
 Mở http://localhost:8000 (trên điện thoại cùng wifi: `http://<ip máy>:8000`, chạy thêm `--host 0.0.0.0`).
 Trang của từng người trả: `/pay/<token>` (link được tạo sau khi bấm "Gửi yêu cầu").
 
+## Web app (giao diện chính)
+
+Chạy thử trên máy, **không cần key AI** (AI giả lập: đọc bill ra đúng bill Lẩu Thái của đặc tả, nghe ra câu chia mẫu):
+
+```bash
+pip install -r requirements.txt
+python run_mock_ai.py          # mở http://localhost:8000, đăng nhập nam / demo123
+MOCK_DELAY=4 python run_mock_ai.py   # AI giả lập trả lời chậm 4 giây như thật, để xem màn chờ hoặc quay video
+```
+
+Chạy thật (cần `.env` có key): `SEED_DEMO=1 DEMO_MODE=1 uvicorn app.main:app --port 8000`.
+
+- **Tài khoản dùng thử: `nam` / `demo123`.** Có sẵn bạn bè, 3 nhóm, kèo Lẩu Thái 29/11 và các kèo tháng 11 đúng số liệu đặc tả mục 6, vài thông báo. Các tài khoản khác trong dữ liệu mẫu: `minh`, `lan`, `huy`, `thao`, `vyvy`, `khoa`, `phuc`, `dat`, `tuananh` (cùng mật khẩu).
+- **Số tài khoản ngân hàng trong dữ liệu mẫu là số giả.** Muốn quét QR chuyển tiền thật thì vào tab Tôi thêm tài khoản thật của mình (chụp mã QR nhận tiền hoặc nhập tay) và đặt làm mặc định.
+- **Máy ảnh và micro trên điện thoại chỉ chạy qua HTTPS** (hoặc `localhost`). Mở `http://<ip máy>:8000` trên điện thoại thì chưa chụp trực tiếp và chưa ghi âm được, nhưng vẫn chọn ảnh bằng nút "Thư viện" và bấm "Gõ chữ" được. Thử đủ trên điện thoại thì deploy, hoặc dùng đường hầm HTTPS như `cloudflared tunnel --url http://localhost:8000`.
+- Giao diện cũ (dạng form) vẫn ở `/cu` và `/account`, trang trả tiền cũ ở `/pay-cu/<token>`.
+- **Chưa làm (cố ý):** nút mở thẳng app ngân hàng (deeplink VietQR). Người trả lưu ảnh mã QR rồi quét trong app ngân hàng, hoặc bấm "Chép" số tài khoản, số tiền, nội dung.
+
+JavaScript thuần, không cần build. Mỗi màn là một object `{load, view, act}`, nút bấm gọi hàm theo `data-act`.
+
+| File | Nội dung |
+|---|---|
+| `web/app/index.html` | Khung app một trang, điều hướng bằng `#/...` |
+| `web/app/core.js` | Gọi API, điều hướng, thành phần dùng chung: nút, bong bóng trợ lý, thanh điều hướng, bảng trượt |
+| `web/app/home.js` | Đăng nhập, Trang chủ, danh sách chờ thu / đang nợ, thông báo |
+| `web/app/create.js` | Tạo kèo: chụp bill, kiểm tra ảnh, kiểm tra món, chọn người, nói cách chia (giữ nút để ghi âm), chốt số tiền |
+| `web/app/track.js` | Theo dõi thanh toán, tổng kết tháng (xuất ảnh story 9:16 để khoe) |
+| `web/app/social.js` | Tab Nhóm (kết bạn bằng số điện thoại hoặc mã QR, lập nhóm, chi tiết nhóm, làm lại kèo), tab Tôi |
+| `web/app/pay.html`, `pay.js` | Trang người được chia `/pay/<token>`, không cần đăng nhập |
+| `web/app/app.css`, `fonts/`, `img/` | Màu, chữ (Baloo 2, Be Vietnam Pro, tự lưu trữ), logo, sticker |
+| `web/app/motion.css`, `motion.js` | Chuyển động: linh vật cử động theo tính cách (chạm vào linh vật ở trang chủ để nó nhảy và nói), màn chờ AI soi bill có các bước, khung xương khi tải, chuyển màn theo hướng, thẻ hiện lần lượt, số tiền chạy, pháo giấy khi gửi link, có người trả, tổng kết, nút nhấn có lực, sóng âm theo giọng thật. Chỉ dùng CSS và canvas; điện thoại bật "giảm chuyển động" thì tự tắt |
+
+| Màn trong đặc tả | Đường dẫn |
+|---|---|
+| Trang chủ, chờ thu, đang nợ | `#/`, `#/cho-thu`, `#/dang-no` |
+| Chụp bill, kiểm tra ảnh | `#/keo/moi/chup`, `#/keo/moi/anh` |
+| Kiểm tra món, chọn người, nói cách chia, chốt số tiền | `#/keo/<id>/mon`, `.../nguoi`, `.../cach-chia`, `.../chot` |
+| Theo dõi thanh toán | `#/keo/<id>/theo-doi` |
+| Tổng kết tháng | `#/tong-ket` (chọn tháng, nhóm: `?thang=2026-11&nhom=<id>`) |
+| Nhóm, lập nhóm, chi tiết nhóm | `#/nhom`, `#/nhom/moi`, `#/nhom/<id>` |
+| Tôi | `#/toi` |
+| Kết bạn qua link hoặc mã QR | `#/ket-ban/<tên đăng nhập>` |
+| Người được chia | `/pay/<token>` |
+
+## Deploy cho giám khảo dùng online
+
+Cần: **HTTPS** (máy ảnh, micro, cookie bảo mật), **một worker** (giới hạn đăng nhập và tự nhắc chạy trong bộ nhớ), ổ đĩa lưu bền nếu muốn giữ dữ liệu khi máy khởi động lại. Repo có sẵn `Dockerfile` và `render.yaml`.
+
+Cách nhanh trên Render:
+1. Vào Render: New > Blueprint > chọn repo và nhánh có `render.yaml`.
+2. Điền các biến Render hỏi: `LLM_API_KEY`, `LLM_BASE_URL`, `OCR_MODEL`, `PARSE_MODEL`, `ASR_MODEL`. Key chỉ đặt trên Render, không ghi vào repo.
+3. Build xong thì mở `https://<tên>.onrender.com`, đăng nhập `nam` / `demo123`, đi thử một vòng luồng chính bằng điện thoại (chụp bill thật, giữ nút đỏ để nói).
+
+Ghi chú:
+- `render.yaml` dùng gói **starter** (không ngủ, có ổ đĩa `/data`). Dùng gói **free** thì xóa khối `disk` và ba biến `BILLS_DB`, `UPLOAD_DIR`, `TOOL_LOG_PATH`: dữ liệu mất mỗi lần máy khởi động lại (dữ liệu mẫu tự tạo lại), máy ngủ sau 15 phút không ai dùng nên lần mở đầu chờ khoảng 1 phút. Trong những ngày chấm nên đặt một dịch vụ ping `/api/health` vài phút một lần.
+- Tài khoản dùng thử được nhiều người dùng chung: không đổi được mật khẩu, không rời được nhóm mẫu; ai gõ sai mật khẩu 5 lần chỉ khóa máy của người đó 10 phút. Muốn dữ liệu mẫu về như cũ trước buổi chấm: xóa file `BILLS_DB` rồi khởi động lại.
+- Mỗi tài khoản tạo tối đa `MAX_BILLS_PER_DAY` kèo mỗi ngày (mặc định 40, `render.yaml` đặt 150) để giữ chi phí gọi model.
+- Nơi khác (VPS, Railway, Fly.io): `docker build -t ai-bao .` rồi `docker run -p 8000:8000 --env-file .env -e BILLS_DB=/data/bills.db -e UPLOAD_DIR=/data/uploads -v "$PWD/data-prod:/data" ai-bao`, đặt sau một reverse proxy có HTTPS.
+
 ## Cách tính tiền (khớp đặc tả UI mục 6)
 
 `src/calc.py`, không có AI trong khâu này:
@@ -57,7 +117,7 @@ Trang của từng người trả: `/pay/<token>` (link được tạo sau khi b
 
 `POST /api/bills` nhận nhiều trường `image` và `bill_of` (số thứ tự bill của từng ảnh, ví dụ `0,0,1` = hai ảnh đầu cùng một bill, ảnh thứ ba là bill thứ hai). Mỗi bill gọi OCR một lần (nhiều ảnh gửi chung, model gộp và không đếm trùng dòng chụp chồng). Bản ghi có `bills` (từng bill) và `receipt` (đã gộp, món đánh số liên tục; đây là nguồn đúng khi hiển thị và sửa). Mỗi món có `confidence` (0 đến 1): dưới 0,7 thì app nên hiện "AI chưa chắc". Thêm trường `title` để đặt tên kèo.
 
-## API cho app Compose
+## API (web app và app di động dùng chung)
 
 Đăng nhập: `POST /api/auth/login` hoặc `/auth/register` trả `token`; mọi lời gọi sau gửi header `Authorization: Bearer <token>` (web vẫn dùng cookie). Tài liệu tương tác của FastAPI ở `/docs`.
 
@@ -65,8 +125,12 @@ Trang của từng người trả: `/pay/<token>` (link được tạo sau khi b
 |---|---|
 | Trang chủ | `GET /api/home` (chờ thu, đang nợ, thông báo chưa đọc, 3 kèo gần đây) |
 | Danh sách chờ thu / đang nợ | `GET /api/home/receivable`, `GET /api/home/payable` |
-| Tạo kèo (chụp bill, chọn người, nói cách chia) | `POST /api/bills` (nhiều ảnh, `text` hoặc `audio`), `POST /api/bills/{id}/split` |
+| Tạo kèo một bước (app cũ) | `POST /api/bills` với `group_id`, nhiều ảnh, `text` hoặc `audio` |
+| Tạo kèo từng bước (web app) | `POST /api/bills` chỉ gửi ảnh (không ảnh = nhập tay), rồi `PUT /api/bills/{id}/receipt` (sửa món), `PUT …/people` (nhóm, bạn, người chưa dùng app), `POST …/voice` (ghi âm) hoặc `POST …/split` (gõ chữ), `PUT …/payee` (đổi tài khoản nhận), `PATCH /api/bills/{id}` (đổi tên), `DELETE /api/bills/{id}` (bỏ kèo nháp) |
 | Chốt, gửi link | `POST /api/bills/{id}/request` |
+| Làm lại kèo này | `POST /api/bills/{id}/repeat` (ai có tên trong kèo cũ cũng bấm được, không gọi AI) |
+| Tổng kết tháng | `GET /api/recap?month=YYYY-MM&group_id=` |
+| Tab Tôi | `GET/PUT /api/me/profile`, `PUT /api/me/settings`, `GET /api/me/qr.png` (mã kết bạn), `POST /api/auth/password` |
 | Theo dõi thanh toán | `GET /api/bills/{id}/tracking` (tiến độ, bục "ai trả nhanh nhất", ai còn nợ) |
 | Nhắc nợ khéo/lầy | `POST /api/bills/{id}/remind` body `{member?, tone: "khéo"/"lầy"}` (AI viết, mỗi người tối đa 1 lần / 12 giờ) |
 | Màn của người được chia | `GET /api/pay/{token}` (chi tiết từng dòng), `POST …/agree` (đồng ý phần này), `POST …/paid` (tôi đã chuyển) |
@@ -87,38 +151,39 @@ Cập nhật lần cuối khi hoàn thành bước API. Kế hoạch gốc có 1
 | 3 | Prompt hiểu "bao hết", "không ăn", sửa tên bị nghe sai | Xong (gộp vào bước 2) |
 | 4 | Sửa tên nghe sai ở bước ASR | Xong bằng prompt `parse_split`, không cần bước riêng |
 | 5 | API JSON cho app (token Bearer, trang chủ, theo dõi, chờ thu/đang nợ) | **Xong** |
-| 6 | Nhắc nợ khéo/lầy do AI viết | Xong (còn thiếu "tự nhắc sau 24 giờ", xem dưới) |
-| 7 | Trang người được chia | Làm trong app Compose (không cần web nữa); backend đã trả đủ dữ liệu |
-| 8 | Bạn bè bằng số điện thoại, "Làm lại kèo này", người chưa dùng app | **Chưa làm** |
-| 9 | Tổng kết tháng (Phú bà, Trả muộn nhất, Món ruột) | **Chưa làm** |
-| 10 | Deploy HTTPS, thử webhook ngân hàng thật, siết bảo mật | **Chưa làm** |
-| - | **App Android Jetpack Compose** | **Chưa bắt đầu**. Backend đã đủ cho các màn chính |
+| 6 | Nhắc nợ khéo/lầy do AI viết, tự nhắc sau 24 giờ (tắt được theo người và theo nhóm) | Xong |
+| 7 | Trang người được chia | **Xong**: web `/pay/<token>`, không cần đăng nhập, chi tiết từng dòng, QR, chép số tài khoản |
+| 8 | Bạn bè bằng số điện thoại, mã QR kết bạn, "Làm lại kèo này", người chưa dùng app | **Xong** |
+| 9 | Tổng kết tháng (Phú bà, Trả muộn nhất, Món ruột), xuất ảnh story | **Xong** |
+| 10 | Deploy HTTPS, thử webhook ngân hàng thật, siết bảo mật | Đã có `Dockerfile`, `render.yaml`, giới hạn đăng nhập sai và số kèo mỗi ngày. **Còn**: deploy thật, thử webhook thật |
+| - | **Web app trên điện thoại, giao diện hoạt hình** | **Xong** đủ 16 màn theo đặc tả (nhánh `nam-web-ui`) |
+| - | App Android Jetpack Compose | Không cần cho vòng loại vì đã có web app; làm sau được, API dùng chung |
 
-### Backend còn thiếu (theo thứ tự nên làm)
-1. **Thông báo đẩy tới điện thoại (FCM)**: cần tài khoản Firebase của nhóm. Hiện app phải gọi `/api/notifications/count` định kỳ. Demo được mà không cần FCM.
-2. **Lưu cài đặt người dùng** (tab Tôi): kiểu nhắc mặc định khéo/lầy, các công tắc làm tròn, chia phí theo phần ăn, tự nhắc. `calc.py` đã có tham số `round_to`, chỉ thiếu chỗ lưu và nối vào.
-3. **Tự nhắc sau 24 giờ**: cần tiến trình nền chạy định kỳ.
-4. **Kết bạn bằng số điện thoại**, mã QR của tôi, thêm người chưa có tài khoản (tên + SĐT, nhận link web `/pay/<token>`).
-5. **"Làm lại kèo này"** và **tổng kết tháng** (dữ liệu đã có trong bill, chỉ cần viết phép thống kê).
-6. **Bill nhập tay** (không có ảnh): API vẫn đòi ít nhất một ảnh.
-7. **Cập nhật tức thì** cho màn theo dõi (SSE hoặc WebSocket); hiện phải gọi lại API mỗi vài giây.
-8. Sửa món ở màn 2c chỉ cập nhật `receipt` đã gộp, chưa cập nhật lại từng bill trong `bills`.
+### Còn thiếu (theo thứ tự nên làm)
+1. **Deploy thật và chạy thử với key thật trên máy chủ**: chụp bill thật bằng điện thoại, ghi âm ở nơi ồn, chạy lại `run_batch.py`.
+2. **Quét QR do app tạo bằng app ngân hàng và MoMo thật**: có hiện đúng số tiền và nội dung không.
+3. **Webhook SePay hoặc Casso thật** (hiện có nút "Giả lập tiền về" trong chế độ demo và nút "Đã nhận" xác nhận tay).
+4. **Nút mở thẳng app ngân hàng** (deeplink VietQR): tạm bỏ qua theo quyết định của nhóm.
+5. **Thông báo đẩy** (FCM hoặc Web Push). Hiện web app tự gọi lại API: trang chủ khi mở, màn theo dõi mỗi 5 giây, trang trả tiền mỗi 6 giây.
+6. Cập nhật tức thì bằng SSE hoặc WebSocket thay cho gọi định kỳ.
+
+Đã làm trong đợt này (nhánh `nam-web-ui`): lưu cài đặt người dùng và nối vào cách tính (làm tròn, chia phí theo phần ăn, kiểu nhắc), tự nhắc sau 24 giờ, kết bạn bằng số điện thoại và mã QR, người chưa dùng app (tên + số điện thoại, nhận link), "Làm lại kèo này", tổng kết tháng, kèo nhập tay không cần ảnh, sửa món cập nhật cả từng bill, đổi tài khoản nhận tiền cho từng kèo, đổi tên kèo, bỏ kèo nháp, đổi mật khẩu, giới hạn đăng nhập sai và số kèo mỗi ngày.
 
 ## Lời khuyên cho đồng đội
 
 1. **Bảo mật key trước tiên.** Key API từng bị dán vào chat trong lúc phát triển. Mỗi người **tạo key riêng**, `.env` nằm trong `.gitignore`, không gửi qua chat. Ai đã thấy key cũ thì thu hồi key đó trên trang nhà cung cấp.
-2. **Dựng app Compose theo thứ tự luồng chính**, đừng làm đủ 16 màn một lúc: đăng nhập (token), Trang chủ, Chụp bill, Kiểm tra món, Chọn người, Nói cách chia, Chốt số tiền, Theo dõi, rồi màn trả tiền của người được chia. Luồng này đã đủ để quay video demo. Tổng kết, nhóm, cài đặt làm sau.
-3. **Tách theme** (màu, chữ, bo góc) thành một chỗ để đổi giữa phương án hoạt hình và hiện đại; nhóm chưa chốt phương án nào.
+2. **Quay video demo theo luồng chính** trên web app: Trang chủ, Chụp bill, Kiểm tra món, Chọn người, Nói cách chia, Chốt sổ, Theo dõi, rồi mở link trả tiền trên một điện thoại khác. Tổng kết tháng để cuối cho vui.
+3. **Màu và chữ nằm ở đầu `web/app/app.css`** (biến CSS). Nhóm chọn phương án hoạt hình; muốn thử phương án hiện đại thì đổi các biến này.
 4. **Dùng số liệu kèo Lẩu Thái** (đặc tả mục 6) cho tài khoản demo và video, để ảnh trên slide khớp với app. Số tiền luôn lấy từ backend, đừng tự tính ở app.
 5. **Giữ demo ổn định**: bật `DEMO_MODE=1` để có nút "Mô phỏng đã chuyển" (giám khảo không chuyển tiền thật được) và nói rõ điều này trong tài liệu nộp. Tên người ngắn dễ bị nghe sai nên thu âm demo ở nơi yên tĩnh.
 6. **Điểm rủi ro cần thử sớm**: (a) QR do app tạo có hiện đúng số tiền và nội dung trên app ngân hàng/MoMo thật không, (b) webhook SePay/Casso (viết theo tài liệu, chưa thử thật), (c) FCM nếu muốn thông báo đẩy. Thiếu thời gian thì ưu tiên (a); (b) có thể thay bằng nút "Đã nhận" xác nhận tay đã có sẵn.
-7. **Trước khi nộp**: chạy `python -m pytest -q` (75 test, không cần key) và `python run_batch.py data/cases_text.json` / `data/cases_audio.json` (cần key, tốn rất ít tiền), kiểm tra `logs/tool_calls.jsonl` ghi đủ các lần gọi model.
-8. **Cộng tác trên git**: mỗi người một nhánh, không làm trực tiếp trên `main`. Nhánh `Khanh` đang chứa phần backend ở trên; mở Pull Request về `main` để xem và gộp.
+7. **Trước khi nộp**: chạy `python -m pytest -q` (85 test, không cần key) và `python run_batch.py data/cases_text.json` / `data/cases_audio.json` (cần key, tốn rất ít tiền), kiểm tra `logs/tool_calls.jsonl` ghi đủ các lần gọi model.
+8. **Cộng tác trên git**: mỗi người một nhánh, không làm trực tiếp trên `main`. Nhánh `Khanh` chứa phần backend; nhánh `nam-web-ui` làm tiếp từ `Khanh` (web app và phần backend còn thiếu). Mở Pull Request để xem và gộp.
 
 ## Kiểm thử
 
 ```bash
-python -m pytest -q                       # 75 test: tính tiền, API, VietQR, đối soát (không cần key)
+python -m pytest -q                       # 85 test: tính tiền, API, luồng web từng bước, VietQR, đối soát (không cần key)
 python run_batch.py data/cases_text.json  # 12 ca: ảnh + câu chữ
 python run_batch.py data/cases_audio.json # 12 ca: ảnh + giọng nói
 ```
@@ -133,8 +198,8 @@ Chỉ đọc mã VietQR chuyển tới tài khoản ngân hàng. Cấu trúc đ�
 
 ## Tài khoản, bạn bè, nhóm, hộp thư
 
-- Đăng ký, đăng nhập ở `/account` (mật khẩu băm scrypt, phiên bằng cookie). Kết bạn rồi tạo nhóm; chỉ thêm được người đã là bạn.
-- Mỗi bill thuộc một nhóm. Người tạo bill là người trả quán và nhận tiền; chọn những ai tham gia bill đó (mặc định cả nhóm).
+- Đăng ký, đăng nhập ngay trong web app (mật khẩu băm scrypt, phiên bằng cookie; app di động dùng token Bearer). Kết bạn bằng số điện thoại, tên đăng nhập hoặc mã QR; chỉ thêm vào nhóm được người đã là bạn.
+- Kèo chọn cả nhóm hoặc từng bạn, thêm được người chưa dùng app (tên và số điện thoại, nhận link trả tiền). Người tạo kèo là người trả quán và nhận tiền.
 - Người tạo bill mới xem và sửa được bill. Mỗi thành viên thấy khoản của mình trong mục "Khoản tôi cần chuyển" ở trang chủ.
 - Tài khoản demo: `SEED_DEMO=1 uvicorn app.main:app` hoặc `python -m app.seed` tạo `nhan`, `nam`, `khanh` (mật khẩu `demo123`, đổi bằng `DEMO_PASSWORD`). Khi deploy HTTPS, đặt `COOKIE_SECURE=1`.
 
@@ -158,16 +223,14 @@ Mỗi khoản có mã nội dung 6 ký tự (`code`) và QR đã có sẵn số 
 - **Danh sách mã BIN ngân hàng** trong `app/banks.py` viết theo hiểu biết của mình, chưa đối chiếu danh sách chính thức. Có thể nhập thẳng BIN 6 số.
 - **Tài khoản nhận tiền** (mục dưới) chưa có xác minh tự động: mọi tài khoản đang ở mức "người nhận tự xác nhận".
 - **Gợi ý tên cho model giọng nói** (`prompt`) có thể không được nhà cung cấp nhận (code tự rơi về không có gợi ý). Tên ngắn như "An" vẫn có thể bị nghe thành "ăn"; bước `parse_split` đã được dặn khớp gần đúng với danh sách thành viên nên các ca thử đều đúng, nhưng vẫn cần thu âm thử ở môi trường ồn.
-- **Đăng nhập chưa chặt:** chưa giới hạn số lần đăng nhập sai, chưa giới hạn đăng ký và số bill mỗi người (mỗi bill gọi model bằng key của bạn). Cần làm trước khi mở công khai. Link thanh toán `/pay/<token>` ai có link là mở được.
-- **Chưa có nút thêm thành viên vào nhóm có sẵn trên giao diện web** (server đã có `POST /api/groups/{id}/members`). Chưa có thông báo đẩy tới điện thoại (FCM); hộp thư trong app đã có qua `/api/notifications`.
-- **Chưa ghi âm trực tiếp trên web.** Hiện chỉ gõ chữ hoặc tải file âm thanh.
+- **Giới hạn đã có:** gõ sai mật khẩu 5 lần trong 10 phút thì khóa máy đó (30 lần trên mọi máy thì khóa cả tài khoản), mỗi người tối đa `MAX_BILLS_PER_DAY` kèo mỗi ngày. Chưa giới hạn số lần đăng ký. Link thanh toán `/pay/<token>` ai có link là mở được (token ngẫu nhiên khó đoán).
+- Chưa có thông báo đẩy tới điện thoại; hộp thông báo trong app đã có qua `/api/notifications`.
+- Ghi âm trực tiếp trên web cần HTTPS; định dạng tùy trình duyệt (webm trên Chrome, mp4 trên Safari), máy chủ nhận cả hai.
 - Ảnh hóa đơn và dữ liệu đi qua dịch vụ trung gian của nhà cung cấp model. Dùng dữ liệu giả khi demo và ghi rõ trong tài liệu nộp.
 
 ## Việc còn lại (gợi ý cho nhóm)
 
-1. Deploy online (cần ổ đĩa lưu bền, một worker, HTTPS), đặt `COOKIE_SECURE=1`, `DEMO_MODE=1`, `WEBHOOK_SECRET`.
-2. Giới hạn chi phí và chống dò mật khẩu (xem giới hạn trên).
-3. Thử webhook SePay hoặc Casso thật (dạng dữ liệu trong `app/reconcile.py` mới viết theo tài liệu, chưa thử); kiểm tra ngân hàng nào được hỗ trợ.
-4. Quét thử QR do app tạo bằng MoMo và vài app ngân hàng, xem có hiện mã nội dung không; đối chiếu `app/banks.py`.
-5. Nút thêm thành viên vào nhóm, ghi âm trực tiếp trên web, thẻ tổng kết "wrapped" (tùy chọn).
-6. Tài liệu nộp: PDF hướng dẫn 1 trang kèm tài khoản thử, slide, video, README liệt kê công cụ AI (model gọi qua dịch vụ trung gian, ghi rõ).
+1. Deploy online theo mục [Deploy](#deploy-cho-giám-khảo-dùng-online), đặt `WEBHOOK_SECRET` nếu dùng webhook.
+2. Thử webhook SePay hoặc Casso thật (dạng dữ liệu trong `app/reconcile.py` mới viết theo tài liệu, chưa thử); kiểm tra ngân hàng nào được hỗ trợ.
+3. Quét thử QR do app tạo bằng MoMo và vài app ngân hàng, xem có hiện mã nội dung không; đối chiếu `app/banks.py`.
+4. Tài liệu nộp: PDF hướng dẫn 1 trang kèm link và tài khoản thử (`nam` / `demo123`), slide, video, README liệt kê công cụ AI (model gọi qua dịch vụ trung gian, ghi rõ). Nói rõ nút "Giả lập tiền về" là chế độ demo.

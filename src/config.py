@@ -15,8 +15,12 @@ ASR_MODEL = os.getenv("ASR_MODEL", "")      # model giọng nói thành chữ
 LOG_PATH = os.getenv("TOOL_LOG_PATH", "logs/tool_calls.jsonl")
 
 
+class ConfigError(RuntimeError):
+    """Thiếu cấu hình. Là lỗi thường (không phải SystemExit) để máy chủ web trả lỗi 502 thay vì dừng hẳn."""
+
+
 def require(*names: str) -> None:
     """Báo lỗi rõ ràng nếu thiếu cấu hình."""
     missing = [n for n in names if not globals().get(n)]
     if missing:
-        raise SystemExit(f"Thiếu cấu hình trong .env: {', '.join(missing)}")
+        raise ConfigError(f"Thiếu cấu hình trong .env: {', '.join(missing)}")

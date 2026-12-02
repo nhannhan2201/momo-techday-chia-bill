@@ -54,9 +54,10 @@ def read_inputs(
     return merge_receipts(receipts), utterance
 
 
-def split_bill(receipt: Receipt, utterance: str, members: list[str], payer: str | None = None) -> dict:
+def split_bill(receipt: Receipt, utterance: str, members: list[str], payer: str | None = None, **calc_opts) -> dict:
+    """`calc_opts`: round_to, extras_by_share (theo cài đặt của người tạo kèo)."""
     plan: SplitPlan = llm.parse_split(utterance, receipt, members)
-    result: SplitResult = compute_split(receipt, plan, members, payer=payer)
+    result: SplitResult = compute_split(receipt, plan, members, payer=payer, **calc_opts)
     return {"plan": plan, "result": result, "questions": plan.questions}
 
 

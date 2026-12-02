@@ -1,6 +1,7 @@
 """Tài khoản, bạn bè, nhóm (SQLite). Mật khẩu băm bằng scrypt của thư viện chuẩn, không lưu mật khẩu gốc."""
 import hashlib
 import hmac
+import json
 import re
 import secrets
 from contextlib import closing
@@ -32,19 +33,119 @@ def clean_username(u: str) -> str:
     return u
 
 
-def register(username: str, display: str, password: str) -> str:
+def normalize_phone(phone: str | None) -> str:
+    """'+84 909 123 168' -> '0909123168'. Trống thì trả ''. Sai định dạng thì báo lỗi."""
+    digits = re.sub(r"\D", "", phone or "")
+    if not digits:
+        return ""
+    if digits.startswith("84") and len(digits) in (11, 12):
+        digits = "0" + digits[2:]
+    if not re.fullmatch(r"0\d{9,10}", digits):
+        raise AccountError("Số điện thoại gồm 10 hoặc 11 chữ số, ví dụ 0909123168")
+    return digits
+
+
+def mask_phone(phone: str | None) -> str:
+    """'0909123168' -> '0909 *** 168' (hiện cho người khác)."""
+    p = phone or ""
+    return f"{p[:4]} *** {p[-3:]}" if len(p) >= 9 else p
+
+
+DEFAULT_SETTINGS = {
+    "fee_by_share": True,  # chia phí phục vụ và VAT theo phần ăn
+    "round": True,  # làm tròn 100đ, người trả quán gánh phần lẻ
+    "auto_remind": True,  # tự nhắc người chưa trả sau 24 giờ
+    "recap": True,  # có tên trong tổng kết tháng
+    "tone": "khéo",  # kiểu nhắc nợ mặc định: khéo hoặc lầy
+}
+
+
+def register(username: str, display: str, password: str, phone: str = "") -> str:
     username = clean_username(username)
     display = (display or "").strip()
     if not 1 <= len(display) <= 30:
         raise AccountError("Tên hiển thị dài 1-30 ký tự")
     if len(password or "") < 6:
         raise AccountError("Mật khẩu tối thiểu 6 ký tự")
+    phone = normalize_phone(phone)
     with store._lock, closing(store._conn()) as c:
         if c.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone():
             raise AccountError("Tên đăng nhập đã có người dùng")
-        c.execute("INSERT INTO users VALUES (?,?,?)", (username, display, _hash(password)))
+        if phone and c.execute("SELECT 1 FROM users WHERE phone=?", (phone,)).fetchone():
+            raise AccountError("Số điện thoại này đã có người dùng")
+        c.execute(
+            "INSERT INTO users (username, display, pw, phone) VALUES (?,?,?,?)", (username, display, _hash(password), phone)
+        )
         c.commit()
     return username
+
+
+def get_profile(username: str) -> dict | None:
+    with closing(store._conn()) as c:
+        row = c.execute("SELECT username, display, phone, settings FROM users WHERE username=?", (username,)).fetchone()
+    if not row:
+        return None
+    try:
+        saved = json.loads(row[3] or "{}")
+    except ValueError:
+        saved = {}
+    return {"username": row[0], "display": row[1], "phone": row[2], "settings": {**DEFAULT_SETTINGS, **saved}}
+
+
+def get_settings(username: str) -> dict:
+    p = get_profile(username)
+    return p["settings"] if p else dict(DEFAULT_SETTINGS)
+
+
+def change_password(username: str, old: str, new: str) -> None:
+    """Đổi mật khẩu: phải đúng mật khẩu cũ."""
+    if len(new or "") < 6:
+        raise AccountError("Mật khẩu mới tối thiểu 6 ký tự")
+    with closing(store._conn()) as c:
+        row = c.execute("SELECT pw FROM users WHERE username=?", (username,)).fetchone()
+    if not row or not _check(old or "", row[0]):
+        raise AccountError("Mật khẩu cũ chưa đúng")
+    with store._lock, closing(store._conn()) as c:
+        c.execute("UPDATE users SET pw=? WHERE username=?", (_hash(new), username))
+        c.commit()
+
+
+def update_profile(username: str, display: str | None = None, phone: str | None = None) -> dict:
+    sets, args = [], []
+    if display is not None:
+        display = display.strip()
+        if not 1 <= len(display) <= 30:
+            raise AccountError("Tên hiển thị dài 1-30 ký tự")
+        sets.append("display=?")
+        args.append(display)
+    with store._lock, closing(store._conn()) as c:
+        if phone is not None:
+            phone = normalize_phone(phone)
+            if phone and c.execute("SELECT 1 FROM users WHERE phone=? AND username<>?", (phone, username)).fetchone():
+                raise AccountError("Số điện thoại này đã có người dùng")
+            sets.append("phone=?")
+            args.append(phone)
+        if sets:
+            c.execute(f"UPDATE users SET {', '.join(sets)} WHERE username=?", (*args, username))
+            c.commit()
+    return get_profile(username)
+
+
+def update_settings(username: str, changes: dict) -> dict:
+    current = get_settings(username)
+    for k, v in (changes or {}).items():
+        if k not in DEFAULT_SETTINGS:
+            raise AccountError(f"Không có cài đặt '{k}'")
+        if k == "tone":
+            if v not in ("khéo", "lầy"):
+                raise AccountError("Kiểu nhắc phải là 'khéo' hoặc 'lầy'")
+        elif not isinstance(v, bool):
+            raise AccountError(f"Cài đặt '{k}' phải là true hoặc false")
+        current[k] = v
+    with store._lock, closing(store._conn()) as c:
+        c.execute("UPDATE users SET settings=? WHERE username=?", (json.dumps(current, ensure_ascii=False), username))
+        c.commit()
+    return current
 
 
 def login(username: str, password: str) -> str:
@@ -78,15 +179,27 @@ def user_by_session(sid: str | None) -> dict | None:
 
 
 def search_users(me: str, q: str) -> list[dict]:
+    """Tìm theo tên đăng nhập (từ 2 ký tự, khớp phần đầu) hoặc theo đúng số điện thoại."""
     q = (q or "").strip().lower()
     if len(q) < 2:
         return []
+    digits = re.sub(r"\D", "", q)
+    if len(digits) >= 9 and len(digits) >= len(q.replace(" ", "").replace("+", "")) - 1:
+        try:
+            phone = normalize_phone(q)
+        except AccountError:
+            return []
+        with closing(store._conn()) as c:
+            rows = c.execute(
+                "SELECT username, display, phone FROM users WHERE phone=? AND username<>?", (phone, me)
+            ).fetchall()
+        return [{"username": u, "display": d, "phone": mask_phone(p)} for u, d, p in rows]
     with closing(store._conn()) as c:
         rows = c.execute(
-            "SELECT username, display FROM users WHERE username LIKE ? ESCAPE '\\' AND username<>? ORDER BY username LIMIT 10",
+            "SELECT username, display, phone FROM users WHERE username LIKE ? ESCAPE '\\' AND username<>? ORDER BY username LIMIT 10",
             (q.replace("%", "").replace("_", r"\_") + "%", me),
         ).fetchall()
-    return [{"username": u, "display": d} for u, d in rows]
+    return [{"username": u, "display": d, "phone": mask_phone(p)} for u, d, p in rows]
 
 
 def _pair(x: str, y: str) -> tuple[str, str]:
@@ -141,14 +254,14 @@ def remove_friend(me: str, other: str) -> None:
 def friends_overview(me: str) -> dict:
     with closing(store._conn()) as c:
         rows = c.execute(
-            """SELECT f.a, f.b, f.requested_by, f.status, u.username, u.display FROM friends f
+            """SELECT f.a, f.b, f.requested_by, f.status, u.username, u.display, u.phone FROM friends f
                JOIN users u ON u.username = CASE WHEN f.a=? THEN f.b ELSE f.a END
                WHERE f.a=? OR f.b=?""",
             (me, me, me),
         ).fetchall()
     out = {"friends": [], "incoming": [], "outgoing": []}
-    for _a, _b, by, status, uname, disp in rows:
-        item = {"username": uname, "display": disp}
+    for _a, _b, by, status, uname, disp, phone in rows:
+        item = {"username": uname, "display": disp, "phone": mask_phone(phone)}
         if status == "accepted":
             out["friends"].append(item)
         elif by == me:
@@ -163,7 +276,7 @@ def _are_friends(c, x: str, y: str) -> bool:
     return c.execute("SELECT 1 FROM friends WHERE a=? AND b=? AND status='accepted'", (a, b)).fetchone() is not None
 
 
-def create_group(me: str, name: str, members: list[str]) -> dict:
+def create_group(me: str, name: str, members: list[str], icon: str = "", auto_remind: bool = True) -> dict:
     name = (name or "").strip()
     if not 1 <= len(name) <= 40:
         raise AccountError("Tên nhóm dài 1-40 ký tự")
@@ -173,7 +286,10 @@ def create_group(me: str, name: str, members: list[str]) -> dict:
         for m in members:
             if not _are_friends(c, me, m):
                 raise AccountError(f"'{m}' chưa là bạn bè của bạn nên chưa thêm vào nhóm được")
-        c.execute("INSERT INTO groups VALUES (?,?,?)", (gid, name, me))
+        c.execute(
+            "INSERT INTO groups (id, name, owner, icon, auto_remind) VALUES (?,?,?,?,?)",
+            (gid, name, me, (icon or "")[:20], 1 if auto_remind else 0),
+        )
         c.executemany("INSERT INTO group_members VALUES (?,?)", [(gid, u) for u in [me, *members]])
         c.commit()
     return get_group(me, gid)
@@ -193,7 +309,7 @@ def add_group_member(me: str, gid: str, other: str) -> dict:
 
 def get_group(me: str, gid: str) -> dict:
     with closing(store._conn()) as c:
-        g = c.execute("SELECT id, name, owner FROM groups WHERE id=?", (gid,)).fetchone()
+        g = c.execute("SELECT id, name, owner, icon, auto_remind FROM groups WHERE id=?", (gid,)).fetchone()
         mem = c.execute(
             "SELECT u.username, u.display FROM group_members m JOIN users u ON u.username=m.username "
             "WHERE m.group_id=? ORDER BY u.display",
@@ -201,7 +317,63 @@ def get_group(me: str, gid: str) -> dict:
         ).fetchall()
     if not g or me not in [m[0] for m in mem]:
         raise AccountError("Không tìm thấy nhóm")
-    return {"id": g[0], "name": g[1], "owner": g[2], "members": [{"username": u, "display": d} for u, d in mem]}
+    return {
+        "id": g[0], "name": g[1], "owner": g[2], "icon": g[3], "auto_remind": bool(g[4]),
+        "members": [{"username": u, "display": d} for u, d in mem],
+    }
+
+
+def update_group(me: str, gid: str, name: str | None = None, icon: str | None = None, auto_remind: bool | None = None) -> dict:
+    get_group(me, gid)  # kiểm tra mình thuộc nhóm
+    sets, args = [], []
+    if name is not None:
+        name = name.strip()
+        if not 1 <= len(name) <= 40:
+            raise AccountError("Tên nhóm dài 1-40 ký tự")
+        sets.append("name=?")
+        args.append(name)
+    if icon is not None:
+        sets.append("icon=?")
+        args.append(icon[:20])
+    if auto_remind is not None:
+        sets.append("auto_remind=?")
+        args.append(1 if auto_remind else 0)
+    if sets:
+        with store._lock, closing(store._conn()) as c:
+            c.execute(f"UPDATE groups SET {', '.join(sets)} WHERE id=?", (*args, gid))
+            c.commit()
+    return get_group(me, gid)
+
+
+def leave_group(me: str, gid: str) -> None:
+    get_group(me, gid)
+    with store._lock, closing(store._conn()) as c:
+        c.execute("DELETE FROM group_members WHERE group_id=? AND username=?", (gid, me))
+        c.commit()
+
+
+def group_auto_remind(gid: str) -> bool:
+    if not gid:
+        return True
+    with closing(store._conn()) as c:
+        row = c.execute("SELECT auto_remind FROM groups WHERE id=?", (gid,)).fetchone()
+    return bool(row[0]) if row else True
+
+
+def displays(usernames: list[str]) -> dict[str, str]:
+    """Tên hiển thị của nhiều người cùng lúc."""
+    if not usernames:
+        return {}
+    with closing(store._conn()) as c:
+        rows = c.execute(
+            f"SELECT username, display FROM users WHERE username IN ({','.join('?' * len(usernames))})", list(usernames)
+        ).fetchall()
+    return dict(rows)
+
+
+def are_friends(x: str, y: str) -> bool:
+    with closing(store._conn()) as c:
+        return _are_friends(c, x, y)
 
 
 def list_groups(me: str) -> list[dict]:
