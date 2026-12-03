@@ -9,7 +9,7 @@ giọng ─► Model 3 transcribe ──┘
 ```
 
 > **Bản thi vòng loại là web app chạy trên trình duyệt điện thoại** (`web/app/`, giao diện hoạt hình theo mockup, đủ 16 màn của đặc tả). Giám khảo mở link là dùng, không cần cài.
-> Đồng đội đọc [Công cụ AI đã dùng](#công-cụ-ai-đã-dùng-đọc-trước-khi-chấm), [Web app](#web-app-giao-diện-chính), [Deploy](#deploy-cho-giám-khảo-dùng-online), [Tiến độ](#tiến-độ-so-với-kế-hoạch) và [Lời khuyên](#lời-khuyên-cho-đồng-đội) trước.
+> Đồng đội đọc [Công cụ AI đã dùng](#công-cụ-ai-đã-dùng-đọc-trước-khi-chấm), [Công nghệ sử dụng](#công-nghệ-sử-dụng), [Web app](#web-app-giao-diện-chính), [Deploy](#deploy-cho-giám-khảo-dùng-online), [Tiến độ](#tiến-độ-so-với-kế-hoạch) và [Lời khuyên](#lời-khuyên-cho-đồng-đội) trước.
 > Backend dùng chung một API, nên app Android (Jetpack Compose) vẫn làm thêm được sau mà không sửa máy chủ.
 
 AI chỉ **hiểu** (ra JSON, không ra số tiền). `src/calc.py` tính tiền, tổng luôn khớp từng đồng.
@@ -19,6 +19,43 @@ Nếu Model 2 có câu hỏi thì bill ở trạng thái `needs_clarification` v
 
 - **Lúc app chạy** (runtime): gọi model AI thật qua dịch vụ trung gian tương thích OpenAI (ViLao, biến `LLM_BASE_URL`). Model đọc ảnh hóa đơn và hiểu câu chia: DeepSeek (`deepseek-v4.1-flash`), có model dự phòng Claude Sonnet 5.5 rồi GPT-6.1 khi model chính sập/quá tải/trả lời hỏng (`LLM_FALLBACK_MODELS`, xem mục [Đọc bill](#đọc-bill-lấy-tổng-in-trên-bill-làm-gốc)). Giọng nói thành chữ: Grok STT hoặc ElevenLabs Scribe (xem mục [Giọng nói bằng ElevenLabs](#giọng-nói-bằng-elevenlabs-tùy-chọn)). Mọi lời gọi model được ghi vào `logs/tool_calls.jsonl` (tool, model, thời gian, vào, ra, lỗi) để kiểm tra lại được.
 - **Lúc viết code**: nhóm dùng **Claude Code** (trợ lý lập trình của Anthropic) để viết, sửa lỗi và viết test cho phần lớn repo này, dưới sự theo dõi, kiểm tra và quyết định của nhóm ở từng bước (mọi thay đổi đều được người trong nhóm xem qua Pull Request trước khi gộp). Mỗi commit do AI hỗ trợ có dòng `Co-Authored-By: Claude ...`, xem đầy đủ trong lịch sử git (`git log`).
+
+## Công nghệ sử dụng
+
+- **Backend**: Python 3, [FastAPI](https://fastapi.tiangolo.com/) + Uvicorn (API và phục vụ web app), [Pydantic](https://docs.pydantic.dev/) (khuôn dữ liệu, kiểm tra kiểu), SQLite (file, không cần cài máy chủ riêng).
+- **AI**: gọi model qua endpoint tương thích OpenAI bằng SDK [`openai`](https://github.com/openai/openai-python); đọc hóa đơn và hiểu câu chia bằng model ảnh+chữ, giọng nói thành chữ bằng Grok STT hoặc ElevenLabs Scribe. Chi tiết ở mục [Công cụ AI đã dùng](#công-cụ-ai-đã-dùng-đọc-trước-khi-chấm).
+- **Đọc ảnh mã QR**: OpenCV (`opencv-python-headless`), không dùng AI cho bước này.
+- **Frontend (web app)**: HTML/CSS/JavaScript thuần, không framework, không bước build — mở file là chạy. Giao diện tự vẽ bằng CSS (biến màu ở đầu `app.css`), chuyển động bằng CSS/canvas thuần.
+- **Deploy**: Docker (`Dockerfile`), cấu hình sẵn cho Render (`render.yaml`).
+
+## Thư viện mã nguồn mở
+
+Python (`requirements.txt`, cài bằng `pip install -r requirements.txt`):
+
+| Thư viện | Việc dùng |
+|---|---|
+| [`fastapi`](https://pypi.org/project/fastapi/) | Framework API và phục vụ web app |
+| [`uvicorn`](https://pypi.org/project/uvicorn/) | Máy chủ ASGI chạy FastAPI |
+| [`pydantic`](https://pypi.org/project/pydantic/) | Khuôn dữ liệu, kiểm tra kiểu cho JSON vào/ra |
+| [`openai`](https://pypi.org/project/openai/) | SDK gọi model AI qua endpoint tương thích OpenAI |
+| [`httpx`](https://pypi.org/project/httpx/) | Gọi HTTP (ElevenLabs, webhook ngân hàng giả lập) |
+| [`python-dotenv`](https://pypi.org/project/python-dotenv/) | Đọc file `.env` |
+| [`python-multipart`](https://pypi.org/project/python-multipart/) | Nhận file tải lên (ảnh, audio) qua form |
+| [`opencv-python-headless`](https://pypi.org/project/opencv-python-headless/) | Đọc và giải mã ảnh QR |
+| [`qrcode`](https://pypi.org/project/qrcode/) | Vẽ mã VietQR |
+| [`pytest`](https://pypi.org/project/pytest/) | Chạy bộ kiểm thử |
+
+JavaScript (`web/app/vendor/`, tải kèm trong repo, không qua CDN):
+
+| Thư viện | Việc dùng |
+|---|---|
+| [`html2canvas`](https://html2canvas.hertzen.com/) 1.4.1 | Chụp màn hình tổng kết tháng thành ảnh story để khoe mạng xã hội |
+
+## Tài sản có sẵn
+
+- **Phông chữ** (`web/app/fonts/`, giấy phép OFL, tự lưu trong repo, không gọi Google Fonts lúc chạy): [Baloo 2](https://fonts.google.com/specimen/Baloo+2) (chữ đậm, tiêu đề) và [Be Vietnam Pro](https://fonts.google.com/specimen/Be+Vietnam+Pro) (chữ thường), cả hai có đủ dấu tiếng Việt.
+- **Hình ảnh** (`web/app/img/`): logo, icon cài vào màn hình chính (`icon-192.png`, `icon-512.png`), linh vật tờ hóa đơn và các sticker cảm xúc của linh vật (`st-*.png`). *Nhóm tự điền vào đây nếu vẽ tay hay dùng công cụ AI tạo ảnh — nếu dùng AI thì cũng ghi vào mục [Công cụ AI đã dùng](#công-cụ-ai-đã-dùng-đọc-trước-khi-chấm) cho đủ.*
+- **Dữ liệu mẫu** (`data/`, `samples/`): bill và ghi âm tự dựng để thử nghiệm, không phải hóa đơn hay giọng nói thật của ai.
 
 ## Cài đặt
 
