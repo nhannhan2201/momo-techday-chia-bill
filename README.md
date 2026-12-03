@@ -73,7 +73,7 @@ OCR_MODEL=kaiz/deepseek-ai/deepseek-v4.1-flash-1017   # DeepSeek đọc được
 PARSE_MODEL=kaiz/deepseek-ai/deepseek-v4.1-flash-1017  # hiểu câu chia, viết lời nhắc nợ
 ASR_MODEL=mgr/grok-stt                                 # giọng nói thành chữ
 SEED_DEMO=1        # tạo sẵn tài khoản nhan / nam / khanh (mật khẩu demo123)
-DEMO_MODE=1        # bật nút "Mô phỏng đã chuyển"
+DEMO_MODE=1        # bật nút "Giả lập tiền về"
 ```
 
 Một key ViLao chỉ gọi được những model đã "subscribe" cho key đó (lỗi 403 "Please subscribe to model" là do thiếu). Xem model của key: `GET {LLM_BASE_URL}/models`.
@@ -240,7 +240,7 @@ Cập nhật lần cuối khi hoàn thành bước API. Kế hoạch gốc có 1
 2. **Quay video demo theo luồng chính** trên web app: Trang chủ, Chụp bill, Kiểm tra món, Chọn người, Nói cách chia, Chốt sổ, Theo dõi, rồi mở link trả tiền trên một điện thoại khác. Tổng kết tháng để cuối cho vui.
 3. **Màu và chữ nằm ở đầu `web/app/app.css`** (biến CSS). Nhóm chọn phương án hoạt hình; muốn thử phương án hiện đại thì đổi các biến này.
 4. **Dùng số liệu kèo Lẩu Thái** (đặc tả mục 6) cho tài khoản demo và video, để ảnh trên slide khớp với app. Số tiền luôn lấy từ backend, đừng tự tính ở app.
-5. **Giữ demo ổn định**: bật `DEMO_MODE=1` để có nút "Mô phỏng đã chuyển" (giám khảo không chuyển tiền thật được) và nói rõ điều này trong tài liệu nộp. Tên người ngắn dễ bị nghe sai nên thu âm demo ở nơi yên tĩnh.
+5. **Giữ demo ổn định**: bật `DEMO_MODE=1` để có nút "Giả lập tiền về" (giám khảo không chuyển tiền thật được) và nói rõ điều này trong tài liệu nộp. Tên người ngắn dễ bị nghe sai nên thu âm demo ở nơi yên tĩnh.
 6. **Điểm rủi ro cần thử sớm**: (a) QR do app tạo có hiện đúng số tiền và nội dung trên app ngân hàng/MoMo thật không, (b) webhook SePay/Casso (viết theo tài liệu, chưa thử thật), (c) FCM nếu muốn thông báo đẩy. Thiếu thời gian thì ưu tiên (a); (b) có thể thay bằng nút "Đã nhận" xác nhận tay đã có sẵn.
 7. **Trước khi nộp**: chạy `python -m pytest -q` (127 test, không cần key), `python run_rules.py` và `python run_batch.py data/cases_text.json` / `data/cases_audio.json` (cần key, tốn rất ít tiền), kiểm tra `logs/tool_calls.jsonl` ghi đủ các lần gọi model.
 8. **Cộng tác trên git**: mỗi người một nhánh, không làm trực tiếp trên `main`. Nhánh `Khanh` chứa phần backend; nhánh `nam-web-ui` làm tiếp từ `Khanh` (web app và phần backend còn thiếu). Mở Pull Request để xem và gộp.
@@ -305,7 +305,7 @@ Mỗi người lưu nhiều tài khoản nhận tiền ở `/account`: chụp �
 Mỗi khoản có mã nội dung 6 ký tự (`code`) và QR đã có sẵn số tiền. Khi ngân hàng báo có tiền vào, `app/reconcile.py` chỉ tính khi **đúng mã và đúng số tiền** (khoản chuyển thành `received`). Mọi trường hợp khác (không có mã, sai số tiền, khoản đã nhận rồi) không tự tính mà vào hàng chờ kèm gợi ý lý do; người nhận gán tay (chỉ khi đúng số tiền) hoặc bỏ qua. Cùng một giao dịch gửi hai lần → bỏ qua lần sau. Bill chỉ "hoàn tất" khi mọi khoản đủ và tổng đã nhận bằng tổng cần thu. Nút "Tôi đã chuyển" của người trả chỉ là lời khai, không tính là tiền. Phần người nhận tự xác nhận được báo riêng với phần khớp từ ngân hàng.
 
 - Webhook: `POST /api/webhook/bank`, bật bằng biến môi trường `WEBHOOK_SECRET`, gửi khóa trong header `Authorization: Apikey <khóa>` (hoặc `Bearer`, hoặc `secure-token`). Hiểu hai dạng JSON giống SePay (một giao dịch) và Casso (`{"data": [...]}`). **Dạng dữ liệu viết theo hiểu biết về tài liệu hai dịch vụ, chưa thử với webhook thật**; ngân hàng nào được hỗ trợ, độ trễ, giá cũng chưa kiểm chứng. Cần địa chỉ HTTPS công khai.
-- `DEMO_MODE=1`: bật nút "Mô phỏng đã chuyển" ở trang thanh toán, tạo một giao dịch giả đúng số tiền và mã, đi qua đúng đường đối soát (dành cho giám khảo không chuyển tiền thật được). Nhớ nói rõ trong tài liệu nộp.
+- `DEMO_MODE=1`: bật nút "Giả lập tiền về" ở trang thanh toán, tạo một giao dịch giả đúng số tiền và mã, đi qua đúng đường đối soát (dành cho giám khảo không chuyển tiền thật được). Nhớ nói rõ trong tài liệu nộp.
 - Tài khoản không có webhook (như ví MoMo) vẫn dùng được: người nhận bấm "Đã nhận (xác nhận tay)".
 - Chỉ khớp theo mã nội dung, không kiểm tra số tài khoản trong giao dịch; nếu người trả sửa hoặc ngân hàng cắt mất mã thì giao dịch vào hàng chờ.
 
