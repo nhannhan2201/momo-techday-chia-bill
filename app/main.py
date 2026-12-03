@@ -21,10 +21,11 @@ from .accounts_api import current_user
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
     if os.getenv("SEED_DEMO") == "1":  # tạo tài khoản demo khi khởi động
-        from .seed import seed, seed_story
+        from .seed import seed, seed_story, use_real_nam_account
 
         seed()
         seed_story()  # dữ liệu kèo mẫu khớp đặc tả (kèo Lẩu Thái...) cho tài khoản nam
+        use_real_nam_account()  # dữ liệu mẫu tạo từ bản cũ còn số tài khoản bịa của Nam thì đổi sang tài khoản thật
     from .jobs import start_background
 
     start_background()  # tự nhắc người chưa trả sau 24 giờ
@@ -386,14 +387,6 @@ def set_item_share(bill_id: str, index: int, body: ShareBody, user: dict = Depen
     return _view(bill)
 
 
-def _child_payload(payee: dict, amount: int, code: str) -> str:
-    """Nội dung mã QR riêng cho một khoản: cùng tài khoản nhận, có số tiền và nội dung chuyển khoản."""
-    if payee.get("payload"):
-        return qrparse.with_amount(payee["payload"], amount, code)  # giữ nguyên các trường gốc của QR người nhận
-    name = vietqr.strip_accents(payee.get("account_name", "")).upper()[:25]
-    return qrparse.build_payload(payee["bank_id"], payee["account_no"], amount, code, name)
-
-
 @app.post("/api/bills/{bill_id}/request")
 def send_requests(bill_id: str, user: dict = Depends(current_user)):
     """Tạo yêu cầu thanh toán cho từng người (trừ người ứng tiền), mỗi người một link và một mã VietQR."""
@@ -424,7 +417,7 @@ def send_requests(bill_id: str, user: dict = Depends(current_user)):
                 "amount": amount,
                 "token": token,
                 "code": code,  # nội dung chuyển khoản, dùng để đối soát
-                "payload": _child_payload(payee, amount, code),
+                "payload": payees.request_payload(payee, amount, code),
                 "qr_url": f"/api/pay/{token}/qr.png",
                 "status": "pending",  # pending -> claimed_paid (người trả bấm, CHƯA xác minh) -> received (đối soát khớp mã và đúng số tiền, hoặc người nhận xác nhận tay)
                 **reconcile.new_request_fields(),

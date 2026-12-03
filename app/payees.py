@@ -53,6 +53,14 @@ def default_of(owner: str) -> dict | None:
     return _row(r) if r else None
 
 
+def request_payload(payee: dict, amount: int, code: str) -> str:
+    """Nội dung mã QR riêng cho một khoản: cùng tài khoản nhận, có số tiền và nội dung chuyển khoản."""
+    if payee.get("payload"):
+        return qrparse.with_amount(payee["payload"], amount, code)  # giữ nguyên các trường gốc của QR người nhận
+    name = vietqr.strip_accents(payee.get("account_name", "")).upper()[:25]
+    return qrparse.build_payload(payee["bank_id"], payee["account_no"], amount, code, name)
+
+
 def from_qr_bytes(data: bytes) -> dict:
     """Đọc ảnh QR thành thông tin tài khoản + nội dung QR gốc. Lỗi thì ném ValueError."""
     payload = qrparse.decode_qr_bytes(data)
