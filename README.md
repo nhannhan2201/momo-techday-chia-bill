@@ -17,7 +17,7 @@ Nếu Model 2 có câu hỏi thì bill ở trạng thái `needs_clarification` v
 
 ## Công cụ AI đã dùng (đọc trước khi chấm)
 
-- **Lúc app chạy** (runtime): gọi model AI thật qua dịch vụ trung gian tương thích OpenAI (ViLao, biến `LLM_BASE_URL`). Model đọc ảnh hóa đơn và hiểu câu chia: DeepSeek (`deepseek-v4.1-flash`), có model dự phòng Claude Sonnet 5.5 rồi GPT-6.1 khi model chính sập/quá tải/trả lời hỏng (`LLM_FALLBACK_MODELS`, xem mục [Đọc bill](#đọc-bill-lấy-tổng-in-trên-bill-làm-gốc)). Giọng nói thành chữ: Grok STT hoặc ElevenLabs Scribe (xem mục [Giọng nói bằng ElevenLabs](#giọng-nói-bằng-elevenlabs-tùy-chọn)). Mọi lời gọi model được ghi vào `logs/tool_calls.jsonl` (tool, model, thời gian, vào, ra, lỗi) để kiểm tra lại được.
+- **Lúc app chạy** (runtime): gọi model AI thật qua dịch vụ trung gian tương thích OpenAI (ViLao, biến `LLM_BASE_URL`). Model đọc ảnh hóa đơn và hiểu câu chia: **Claude Sonnet 5.5**, có model dự phòng **GPT-6.1 Sol** khi model chính sập/quá tải/trả lời hỏng (`LLM_FALLBACK_MODELS`, xem mục [Đọc bill](#đọc-bill-lấy-tổng-in-trên-bill-làm-gốc); cũng chạy tốt với DeepSeek nếu đổi `OCR_MODEL`/`PARSE_MODEL`). Giọng nói thành chữ: Grok STT hoặc ElevenLabs Scribe (xem mục [Giọng nói bằng ElevenLabs](#giọng-nói-bằng-elevenlabs-tùy-chọn)). Mọi lời gọi model được ghi vào `logs/tool_calls.jsonl` (tool, model, thời gian, vào, ra, lỗi) để kiểm tra lại được.
 - **Lúc viết code**: nhóm dùng **Claude Code** (trợ lý lập trình của Anthropic) để viết, sửa lỗi và viết test cho phần lớn repo này, dưới sự theo dõi, kiểm tra và quyết định của nhóm ở từng bước (mọi thay đổi đều được người trong nhóm xem qua Pull Request trước khi gộp). Mỗi commit do AI hỗ trợ có dòng `Co-Authored-By: Claude ...`, xem đầy đủ trong lịch sử git (`git log`).
 
 ## Công nghệ sử dụng
@@ -69,9 +69,9 @@ cp .env.example .env   # điền LLM_API_KEY, LLM_BASE_URL, OCR_MODEL, PARSE_MOD
 
 ```
 LLM_BASE_URL=https://api.vilao.ai/v1
-OCR_MODEL=kaiz/deepseek-ai/deepseek-v4.1-flash-1017   # DeepSeek đọc được ảnh hóa đơn
-PARSE_MODEL=kaiz/deepseek-ai/deepseek-v4.1-flash-1017  # hiểu câu chia, viết lời nhắc nợ
-ASR_MODEL=mgr/grok-stt                                 # giọng nói thành chữ
+OCR_MODEL=claude-sonnet-5-5   # đọc được ảnh hóa đơn
+PARSE_MODEL=claude-sonnet-5-5  # hiểu câu chia, viết lời nhắc nợ
+ASR_MODEL=mgr/grok-stt         # giọng nói thành chữ
 SEED_DEMO=1        # tạo sẵn tài khoản nhan / nam / khanh (mật khẩu demo123)
 DEMO_MODE=1        # bật nút "Giả lập tiền về"
 ```
@@ -180,7 +180,7 @@ Kết quả AI (`SplitPlan`) có 4 tầng, máy áp dụng theo thứ tự ưu t
 - **Model trả lời rỗng hoặc bằng chữ** (ảnh khó, model nghĩ quá lâu): lần thử lại gửi kèm lời nhắc chỉ trả JSON, log ghi lại nguyên câu trả lời hỏng. Người dùng thấy câu báo dễ hiểu (chụp lại rõ hơn, hoặc Nhập tay) thay vì lỗi kỹ thuật.
 - **Model dự phòng** (`LLM_FALLBACK_MODELS`, mặc định `claude-sonnet-5-5,gpt-6.1-sol`): model chính sập, quá tải hoặc trả lời hỏng thì tự chuyển sang model dự phòng, cho cả đọc bill, hiểu câu chia và viết lời nhắc. Model chính chạy tốt thì không đổi gì. Log ghi `fallback_from` khi phải dùng dự phòng.
 - **Màn kiểm tra món**: tiền món + phí − giảm vẫn lệch tổng in thì hiện cảnh báo với hai nút "Dùng tổng trên bill" (ghi phần chênh vào giảm giá hoặc phí) và "Giữ số mình tính". Máy không tự đoán những kiểu lệch khác vì có thể do AI đọc sót món.
-- **Kiểm tra**: `python run_ocr.py 5` đọc lại mọi ảnh trong `data/bills` (cả `data/bills/private`, chỗ để ảnh bill thật, không đưa lên git) và chấm món, số lượng, phí, tên món, tổng, tiền chia. Với DeepSeek, code cũ: bill hải sản sai 3/3 lần, bill Emart và Lotte Mart (giá đã gồm VAT) cộng dư VAT 6/6 lần, 6 ảnh cũ đúng 18/18. Code mới: đúng 45/45 lần cả 9 ảnh (món, số lượng, phí, tên món sạch, tổng, tiền chia; bill hải sản ra đúng số phải thanh toán 8.031.570); 12 ca chia tiền từ đầu đến cuối đúng 12/12. Ảnh Lotte Mart chỉ chụp nửa sau bill: đúng là không cộng VAT và màn kiểm tra báo lệch tổng để người dùng chụp thêm. Với `claude-sonnet-5-5` (model đang dùng từ 03/12/2026, khi DeepSeek sập): đọc 11 ảnh × 2 lần đúng hết phí, tổng và món ở 10 bill rõ (bill Haidilao chụp màn hình quá mờ: phí, thuế, tổng đúng nhưng giá vài món mờ nên màn kiểm tra báo lệch), 3–10 giây mỗi bill; 12 ca chia tiền 12/12; 16 câu chia khó × 3 lượt 48/48.
+- **Kiểm tra**: `python run_ocr.py 5` đọc lại mọi ảnh trong `data/bills` (cả `data/bills/private`, chỗ để ảnh bill thật, không đưa lên git) và chấm món, số lượng, phí, tên món, tổng, tiền chia. Với DeepSeek, code cũ: bill hải sản sai 3/3 lần, bill Emart và Lotte Mart (giá đã gồm VAT) cộng dư VAT 6/6 lần, 6 ảnh cũ đúng 18/18. Code mới: đúng 45/45 lần cả 9 ảnh (món, số lượng, phí, tên món sạch, tổng, tiền chia; bill hải sản ra đúng số phải thanh toán 8.031.570); 12 ca chia tiền từ đầu đến cuối đúng 12/12. Ảnh Lotte Mart chỉ chụp nửa sau bill: đúng là không cộng VAT và màn kiểm tra báo lệch tổng để người dùng chụp thêm. Với `claude-sonnet-5-5` (model chính đang dùng từ 03/12/2026): đọc 11 ảnh × 2 lần = 22 lượt, đúng phí/tổng in/tên món sạch **22/22**, đúng tiền chia **20/22** (2 lần sai đều từ bill Haidilao, ảnh chụp màn hình quá mờ nên giá vài món sai — app tự phát hiện lệch tổng và báo người dùng, đúng như thiết kế, không tính sai âm thầm), 3–10 giây mỗi bill; 12 ca chia tiền 12/12; 16 câu chia khó × 3 lượt 48/48.
 
 ## API (web app và app di động dùng chung)
 
