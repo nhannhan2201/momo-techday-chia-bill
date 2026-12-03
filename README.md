@@ -242,7 +242,7 @@ Cập nhật lần cuối khi hoàn thành bước API. Kế hoạch gốc có 1
 4. **Dùng số liệu kèo Lẩu Thái** (đặc tả mục 6) cho tài khoản demo và video, để ảnh trên slide khớp với app. Số tiền luôn lấy từ backend, đừng tự tính ở app.
 5. **Giữ demo ổn định**: bật `DEMO_MODE=1` để có nút "Giả lập tiền về" (giám khảo không chuyển tiền thật được) và nói rõ điều này trong tài liệu nộp. Tên người ngắn dễ bị nghe sai nên thu âm demo ở nơi yên tĩnh.
 6. **Điểm rủi ro cần thử sớm**: (a) QR do app tạo có hiện đúng số tiền và nội dung trên app ngân hàng/MoMo thật không, (b) webhook SePay/Casso (viết theo tài liệu, chưa thử thật), (c) FCM nếu muốn thông báo đẩy. Thiếu thời gian thì ưu tiên (a); (b) có thể thay bằng nút "Đã nhận" xác nhận tay đã có sẵn.
-7. **Trước khi nộp**: chạy `python -m pytest -q` (127 test, không cần key), `python run_rules.py` và `python run_batch.py data/cases_text.json` / `data/cases_audio.json` (cần key, tốn rất ít tiền), kiểm tra `logs/tool_calls.jsonl` ghi đủ các lần gọi model.
+7. **Trước khi nộp**: chạy `python -m pytest -q` (129 test, không cần key), `python run_rules.py` và `python run_batch.py data/cases_text.json` / `data/cases_audio.json` (cần key, tốn rất ít tiền), kiểm tra `logs/tool_calls.jsonl` ghi đủ các lần gọi model.
 8. **Cộng tác trên git**: mỗi người một nhánh, không làm trực tiếp trên `main`. Nhánh `Khanh` chứa phần backend; nhánh `nam-web-ui` làm tiếp từ `Khanh` (web app và phần backend còn thiếu). Mở Pull Request để xem và gộp.
 
 ## Giọng nói bằng ElevenLabs (tùy chọn)
@@ -274,7 +274,7 @@ Grok nghe "An" thành "ăn", "Bình" thành "mình", "chia" thành "chi"; Eleven
 ## Kiểm thử
 
 ```bash
-python -m pytest -q                       # 127 test: tính tiền, đọc bill, API, luồng web từng bước, VietQR, đối soát, luật chia (không cần key)
+python -m pytest -q                       # 129 test: tính tiền, đọc bill, API, luồng web từng bước, VietQR, đối soát, luật chia (không cần key)
 python run_rules.py                       # 16 câu chia khó, chỉ gọi model hiểu câu
 python run_ocr.py 5                       # đọc lại mọi ảnh bill mẫu 5 lần, so với data/bills/answers.json
 python run_batch.py data/cases_text.json  # 12 ca: ảnh + câu chữ
