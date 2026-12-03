@@ -9,11 +9,16 @@ giọng ─► Model 3 transcribe ──┘
 ```
 
 > **Bản thi vòng loại là web app chạy trên trình duyệt điện thoại** (`web/app/`, giao diện hoạt hình theo mockup, đủ 16 màn của đặc tả). Giám khảo mở link là dùng, không cần cài.
-> Đồng đội đọc [Web app](#web-app-giao-diện-chính), [Deploy](#deploy-cho-giám-khảo-dùng-online), [Tiến độ](#tiến-độ-so-với-kế-hoạch) và [Lời khuyên](#lời-khuyên-cho-đồng-đội) trước.
+> Đồng đội đọc [Công cụ AI đã dùng](#công-cụ-ai-đã-dùng-đọc-trước-khi-chấm), [Web app](#web-app-giao-diện-chính), [Deploy](#deploy-cho-giám-khảo-dùng-online), [Tiến độ](#tiến-độ-so-với-kế-hoạch) và [Lời khuyên](#lời-khuyên-cho-đồng-đội) trước.
 > Backend dùng chung một API, nên app Android (Jetpack Compose) vẫn làm thêm được sau mà không sửa máy chủ.
 
 AI chỉ **hiểu** (ra JSON, không ra số tiền). `src/calc.py` tính tiền, tổng luôn khớp từng đồng.
 Nếu Model 2 có câu hỏi thì bill ở trạng thái `needs_clarification` và **không gửi được yêu cầu** cho đến khi người dùng sửa câu chia.
+
+## Công cụ AI đã dùng (đọc trước khi chấm)
+
+- **Lúc app chạy** (runtime): gọi model AI thật qua dịch vụ trung gian tương thích OpenAI (ViLao, biến `LLM_BASE_URL`). Model đọc ảnh hóa đơn và hiểu câu chia: DeepSeek (`deepseek-v4.1-flash`), có model dự phòng Claude Sonnet 5.5 rồi GPT-6.1 khi model chính sập/quá tải/trả lời hỏng (`LLM_FALLBACK_MODELS`, xem mục [Đọc bill](#đọc-bill-lấy-tổng-in-trên-bill-làm-gốc)). Giọng nói thành chữ: Grok STT hoặc ElevenLabs Scribe (xem mục [Giọng nói bằng ElevenLabs](#giọng-nói-bằng-elevenlabs-tùy-chọn)). Mọi lời gọi model được ghi vào `logs/tool_calls.jsonl` (tool, model, thời gian, vào, ra, lỗi) để kiểm tra lại được.
+- **Lúc viết code**: nhóm dùng **Claude Code** (trợ lý lập trình của Anthropic) để viết, sửa lỗi và viết test cho phần lớn repo này, dưới sự theo dõi, kiểm tra và quyết định của nhóm ở từng bước (mọi thay đổi đều được người trong nhóm xem qua Pull Request trước khi gộp). Mỗi commit do AI hỗ trợ có dòng `Co-Authored-By: Claude ...`, xem đầy đủ trong lịch sử git (`git log`).
 
 ## Cài đặt
 
@@ -284,4 +289,4 @@ Mỗi khoản có mã nội dung 6 ký tự (`code`) và QR đã có sẵn số 
 1. Deploy online theo mục [Deploy](#deploy-cho-giám-khảo-dùng-online), đặt `WEBHOOK_SECRET` nếu dùng webhook.
 2. Thử webhook SePay hoặc Casso thật (dạng dữ liệu trong `app/reconcile.py` mới viết theo tài liệu, chưa thử); kiểm tra ngân hàng nào được hỗ trợ.
 3. Quét thử QR do app tạo bằng MoMo và vài app ngân hàng, xem có hiện mã nội dung không; đối chiếu `app/banks.py`.
-4. Tài liệu nộp: PDF hướng dẫn 1 trang kèm link và tài khoản thử (`nam` / `demo123`), slide, video, README liệt kê công cụ AI (model gọi qua dịch vụ trung gian, ghi rõ). Nói rõ nút "Giả lập tiền về" là chế độ demo.
+4. Tài liệu nộp: PDF hướng dẫn 1 trang kèm link và tài khoản thử (`nam` / `demo123`), slide, video (xem mục [Lời khuyên cho đồng đội](#lời-khuyên-cho-đồng-đội) mục 2). README đã có mục [Công cụ AI đã dùng](#công-cụ-ai-đã-dùng-đọc-trước-khi-chấm). Nói rõ nút "Giả lập tiền về" là chế độ demo.
