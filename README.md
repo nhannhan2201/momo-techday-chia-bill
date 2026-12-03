@@ -312,7 +312,7 @@ Mỗi khoản có mã nội dung 6 ký tự (`code`) và QR đã có sẵn số 
 ## Giới hạn hiện tại (cần biết)
 
 - **Không giữ hay chuyển tiền.** App chỉ tạo yêu cầu và mã QR; mỗi người tự chuyển bằng app ngân hàng hoặc MoMo của mình. App không tự biết ai đã chuyển: nút "Tôi đã chuyển" chỉ là lời khai, tiền chỉ được tính khi webhook khớp mã và đúng số tiền, hoặc người nhận xác nhận tay.
-- **Mã QR từng khoản** được tạo ngay trong app (không gọi dịch vụ ngoài) từ mã QR gốc của người nhận hoặc từ ngân hàng + số tài khoản, kèm số tiền và một mã nội dung 6 ký tự riêng cho từng khoản. Đã quét thử thành công QR con dựng từ mã MoMo; chưa thử với các ngân hàng khác, và chưa kiểm chứng app có hiện nội dung chuyển khoản hay không.
+- **Mã QR từng khoản** được tạo ngay trong app (không gọi dịch vụ ngoài) từ mã QR gốc của người nhận hoặc từ ngân hàng + số tài khoản, kèm số tiền và một mã nội dung 6 ký tự riêng cho từng khoản. Đã quét thử thành công QR con dựng từ mã MoMo, và đối chiếu khớp từng ký tự (kể cả CRC) với mã QR nhận tiền thật của Vietcombank (`tests/test_qr.py`); chưa thử với các ngân hàng khác, và chưa kiểm chứng app ngân hàng có hiện đúng nội dung chuyển khoản hay không.
 - **Danh sách mã BIN ngân hàng** trong `app/banks.py` viết theo hiểu biết của mình, chưa đối chiếu danh sách chính thức. Có thể nhập thẳng BIN 6 số.
 - **Tài khoản nhận tiền** (mục dưới) chưa có xác minh tự động: mọi tài khoản đang ở mức "người nhận tự xác nhận".
 - **Gợi ý tên cho model giọng nói** (`prompt`) có thể không được nhà cung cấp nhận (code tự rơi về không có gợi ý). Tên ngắn như "An" vẫn có thể bị nghe thành "ăn"; bước `parse_split` đã được dặn khớp gần đúng với danh sách thành viên nên các ca thử đều đúng, nhưng vẫn cần thu âm thử ở môi trường ồn.
