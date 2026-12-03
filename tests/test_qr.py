@@ -32,6 +32,19 @@ def test_with_amount_keeps_account_and_sets_amount():
     assert (q.bin, q.account_no, q.account_name, q.amount, q.info) == ("970436", "0123456789", "QUAN A", 5000, "Chia bill demo")
 
 
+def test_matches_real_vietcombank_qr():
+    # nội dung mã QR nhận tiền thật do app Vietcombank tạo (tài khoản nhận tiền mặc định của tài khoản dùng thử nam)
+    real = "00020101021138540010A00000072701240006970436011010259714190208QRIBFTTA53037045802VN6304509A"
+    q = qrparse.parse_vietqr(real)
+    assert (q.bin, q.account_no, q.amount) == ("970436", "1025971419", None)
+    assert qrparse.build_payload("970436", "1025971419") == real  # mã tự dựng trùng từng ký tự, kể cả CRC
+    # mã riêng cho từng khoản: thêm số tiền và mã nội dung, giống hệt mã dựng từ đầu
+    one = qrparse.with_amount(real, 124200, "ABC123")
+    assert one == qrparse.build_payload("970436", "1025971419", 124200, "ABC123")
+    q = qrparse.parse_vietqr(one)
+    assert (q.bin, q.account_no, q.amount, q.info) == ("970436", "1025971419", 124200, "ABC123")
+
+
 def test_tampered_payload_is_rejected():
     p = qrparse.build_payload("970436", "0123456789", name="QUAN A")
     with pytest.raises(ValueError, match="CRC"):

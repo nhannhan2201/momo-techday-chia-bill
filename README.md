@@ -100,7 +100,7 @@ MOCK_DELAY=4 python run_mock_ai.py   # AI giả lập trả lời chậm 4 giây
 Chạy thật (cần `.env` có key): `SEED_DEMO=1 DEMO_MODE=1 uvicorn app.main:app --port 8000`.
 
 - **Tài khoản dùng thử: `nam` / `demo123`.** Có sẵn bạn bè, 3 nhóm, kèo Lẩu Thái 29/11 và các kèo tháng 11 đúng số liệu đặc tả mục 6, vài thông báo. Các tài khoản khác trong dữ liệu mẫu: `minh`, `lan`, `huy`, `thao`, `vyvy`, `khoa`, `phuc`, `dat`, `tuananh` (cùng mật khẩu).
-- **Số tài khoản ngân hàng trong dữ liệu mẫu là số giả.** Muốn quét QR chuyển tiền thật thì vào tab Tôi thêm tài khoản thật của mình (chụp mã QR nhận tiền hoặc nhập tay) và đặt làm mặc định.
+- **Tài khoản nhận tiền mặc định của `nam` là tài khoản Vietcombank thật của tác giả (NGUYEN TRUNG NAM).** Quét thử mã QR ở link trả tiền của kèo do Nam tạo, app ngân hàng hiện đúng tên người nhận. Không cần chuyển tiền thật: bấm "Giả lập tiền về" để xem đối soát. Chuyển thật thì tiền về tài khoản này, nhưng tài khoản chưa nối webhook ngân hàng nên trạng thái không tự đổi (Nam bấm "Đã nhận" để xác nhận tay). Tài khoản của các bạn khác trong dữ liệu mẫu (Lan, Minh, Huy) vẫn là số giả. Ổ đĩa tạo từ bản cũ còn số giả của Nam thì app tự đổi lúc khởi động (`use_real_nam_account` trong `app/seed.py`).
 - **Máy ảnh và micro trên điện thoại chỉ chạy qua HTTPS** (hoặc `localhost`). Mở `http://<ip máy>:8000` trên điện thoại thì chưa chụp trực tiếp và chưa ghi âm được, nhưng vẫn chọn ảnh bằng nút "Thư viện" và bấm "Gõ chữ" được. Thử đủ trên điện thoại thì deploy, hoặc dùng đường hầm HTTPS như `cloudflared tunnel --url http://localhost:8000`.
 - Giao diện cũ (dạng form) vẫn ở `/cu` và `/account`, trang trả tiền cũ ở `/pay-cu/<token>`.
 - **Chưa làm (cố ý):** nút mở thẳng app ngân hàng (deeplink VietQR). Người trả lưu ảnh mã QR rồi quét trong app ngân hàng, hoặc bấm "Chép" số tài khoản, số tiền, nội dung.
@@ -287,7 +287,7 @@ Dữ liệu mẫu trong `data/` là dữ liệu tự tạo, không phải hóa �
 ## Chụp ảnh mã QR nhận tiền
 
 Ở bước tạo bill, người dùng chụp ảnh mã QR nhận tiền (của quán hoặc của người trả quán). `app/qrparse.py` đọc ảnh bằng OpenCV (không dùng model AI), kiểm tra mã CRC, tách ngân hàng (BIN), số tài khoản, tên và điền sẵn vào form. Không đọc được thì nhập tay.
-Chỉ đọc mã VietQR chuyển tới tài khoản ngân hàng. Cấu trúc đọc theo hiểu biết về chuẩn NAPAS và mới thử với mã tự dựng, cần thử thêm với mã QR thật của nhiều ngân hàng.
+Chỉ đọc mã VietQR chuyển tới tài khoản ngân hàng. Cấu trúc đọc theo hiểu biết về chuẩn NAPAS. Đã đối chiếu với mã QR nhận tiền thật của Vietcombank: đọc đúng, và mã app tự dựng trùng từng ký tự kể cả CRC (`tests/test_qr.py`); cần thử thêm với mã QR của ngân hàng khác và ví.
 
 ## Tài khoản, bạn bè, nhóm, hộp thư
 

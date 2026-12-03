@@ -245,6 +245,53 @@ def test_story_seed_matches_spec(app_):
     assert c.get("/api/recap?month=2027-01").json()["bills"] == 1
 
 
+def test_demo_nam_receives_into_real_account_even_on_old_data(app_):
+    import json
+    from contextlib import closing
+
+    from app import payees, qrparse, seed, store
+
+    seed.seed()
+    seed.seed_story()
+    real = seed.NAM_BANK[:2]
+
+    def check():
+        assert [(p["bin"], p["account_no"], p["is_default"]) for p in payees.list_for("nam")] == [(*real, 1)]
+        nam_bills = [b for b in store.all_bills() if b["owner"] == "nam" and b["requests"]]
+        assert len(nam_bills) == 3
+        for b in nam_bills:
+            assert (b["payee"]["bank_id"], b["payee"]["account_no"]) == real
+            for r in b["requests"]:  # mã QR từng khoản: đúng tài khoản thật, đúng số tiền và mã nội dung
+                q = qrparse.parse_vietqr(r["payload"])
+                assert (q.bin, q.account_no, q.amount, q.info) == (*real, r["amount"], r["code"])
+        assert "0123456789" not in json.dumps(store.all_bills()) and "0987657702" not in json.dumps(store.all_bills())
+        assert store.load("demo-trasua-2811")["payee"]["account_no"] == "0912000002"  # kèo Lan trả quán: tài khoản của Lan
+
+    check()
+    assert seed.use_real_nam_account() == 0  # dữ liệu mới: không có gì để sửa
+    # ổ đĩa tạo từ bản cũ: tài khoản đã lưu và kèo đã gửi còn số bịa -> khởi động lại thì tự đổi
+    with closing(store._conn()) as c:
+        c.execute("UPDATE payees SET account_no='0123456789', payload='' WHERE owner='nam'")
+        c.execute("INSERT INTO payees VALUES ('mb','nam','MB của Nam','970422','0987657702','NGUYEN TRUNG NAM','',0)")
+        c.commit()
+    old = {"bank_id": "970436", "account_no": "0123456789", "account_name": "NGUYEN TRUNG NAM", "payload": "", "label": "Vietcombank của Nam"}
+    for bid, p in [(seed.STORY_MARKER, old), ("demo-karaoke-2711", {**old, "bank_id": "970422", "account_no": "0987657702"})]:
+        b = store.load(bid)
+        b["payee"] = p
+        before = [(r["token"], r["amount"], r["code"]) for r in b["requests"]]
+        for r in b["requests"]:
+            r["payload"] = payees.request_payload(p, r["amount"], r["code"])
+        store.save(b)
+    assert seed.use_real_nam_account() == 2
+    check()
+    assert [(r["token"], r["amount"], r["code"]) for r in store.load("demo-karaoke-2711")["requests"]] == before  # link cũ vẫn dùng được
+    assert seed.use_real_nam_account() == 0  # chạy lại không đổi gì
+    c = TestClient(app_)
+    lau = store.load(seed.STORY_MARKER)
+    page = c.get(f"/api/pay/{lau['requests'][0]['token']}").json()
+    assert page["payee"]["account_no"] == real[1] and page["payee"]["bank_name"] == "Vietcombank"
+
+
 def test_change_password_and_shared_demo_guard(crew, monkeypatch):
     lan = crew["lan"]
     assert lan.post("/api/auth/password", json={"old": "sai", "new": "matkhaumoi"}).status_code == 400

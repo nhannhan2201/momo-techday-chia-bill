@@ -43,6 +43,19 @@ STORY_PEOPLE = [  # tên đăng nhập, tên hiển thị, số điện thoại 
 ]
 STORY_MARKER = "demo-lau-thai-2911"
 
+# Tài khoản nhận tiền mặc định của `nam`: tài khoản Vietcombank thật của tác giả, để giám khảo quét thử mã QR
+# thấy đúng người nhận thay vì một số bịa. Mã QR gốc dựng từ BIN + số tài khoản trùng từng ký tự với mã QR
+# nhận tiền do app Vietcombank tạo (tests/test_qr.py). Tài khoản của các bạn khác trong dữ liệu mẫu vẫn là số giả.
+NAM_BANK = ("970436", "1025971419", "NGUYEN TRUNG NAM", "Vietcombank của Nam")
+_OLD_NAM_ACCOUNTS = {("970436", "0123456789"), ("970422", "0987657702")}  # số bịa của Nam trong dữ liệu mẫu cũ
+
+
+def nam_payee() -> dict:
+    from . import qrparse
+
+    bin_, no, name, label = NAM_BANK
+    return {"bank_id": bin_, "account_no": no, "account_name": name, "payload": qrparse.build_payload(bin_, no), "label": label}
+
 
 def _bill_dict(bid, created, owner, title, group, people, bills, plan, utterance):
     """Dựng một kèo đã chia xong (chưa gửi link). `people`: [(tên đăng nhập, tên hiển thị)], người trả quán là `owner`."""
@@ -68,7 +81,7 @@ def _send(bill, payee, sent_at, states):
     `states`: {tên hiển thị: dict(opened=phút, agreed=phút, paid=phút, reminders=[(phút, kiểu, lời)])} tính từ lúc gửi."""
     from datetime import datetime, timedelta
 
-    from . import qrparse, vietqr
+    from . import payees
 
     fmt = "%Y-%m-%d %H:%M:%S"
     t0 = datetime.strptime(sent_at, fmt)
@@ -83,11 +96,10 @@ def _send(bill, payee, sent_at, states):
         code = store.new_code(taken)
         taken.add(code)
         token = store.new_token()
-        name = vietqr.strip_accents(payee.get("account_name", "")).upper()[:25]
         paid = st.get("paid")
         reqs.append({
             "member": member, "username": bill["people"][member], "amount": amount, "token": token, "code": code,
-            "payload": qrparse.build_payload(payee["bank_id"], payee["account_no"], amount, code, name),
+            "payload": payees.request_payload(payee, amount, code),
             "qr_url": f"/api/pay/{token}/qr.png",
             "status": "received" if paid is not None else ("claimed_paid" if st.get("claimed") else "pending"),
             "paid_amount": amount if paid is not None else 0, "manual_amount": 0, "txs": [],
@@ -148,16 +160,14 @@ def seed_story() -> None:
     g_doan = accounts.create_group("nam", "Nhóm đồ án", ["khoa", "vyvy", "phuc", "dat"], icon="100")
     g_ts = accounts.create_group("nam", "Hội trà sữa thứ 6", ["lan", "vyvy", "thao"], icon="tang2")
 
-    def payee(owner, bin_, no, name, label, default=True):
-        pid = store.new_id()
+    def payee(owner, bin_, no, name, label, payload=""):
         with store._lock, closing(store._conn()) as c:
             c.execute("INSERT OR IGNORE INTO payees VALUES (?,?,?,?,?,?,?,?)",
-                      (pid, owner, label, bin_, no, name, "", int(default)))
+                      (store.new_id(), owner, label, bin_, no, name, payload, 1))
             c.commit()
-        return {"bank_id": bin_, "account_no": no, "account_name": name, "payload": "", "label": label}
+        return {"bank_id": bin_, "account_no": no, "account_name": name, "payload": payload, "label": label}
 
-    p_nam = payee("nam", "970436", "0123456789", "NGUYEN TRUNG NAM", "Vietcombank của Nam")
-    payee("nam", "970422", "0987657702", "NGUYEN TRUNG NAM", "MB của Nam", default=False)
+    p_nam = payee("nam", *NAM_BANK, payload=nam_payee()["payload"])
     p_lan = payee("lan", "970422", "0912000002", "TRAN THI LAN", "MB của Lan")
     p_minh = payee("minh", "970407", "1903000001", "LE VAN MINH", "Techcombank của Minh")
     p_huy = payee("huy", "970436", "0111000003", "PHAM GIA HUY", "Vietcombank của Huy")
@@ -290,7 +300,39 @@ def _seed_notes(saved: list[dict]) -> None:
         c.commit()
 
 
+def use_real_nam_account() -> int:
+    """Cơ sở dữ liệu tạo từ bản cũ (vd. ổ đĩa trên Render) còn số tài khoản bịa của Nam: đổi sang tài khoản thật,
+    cả tài khoản nhận tiền đã lưu lẫn các kèo của Nam (người nhận và mã QR từng khoản, giữ nguyên số tiền và mã nội dung).
+    Chạy lúc khởi động, chạy lại không đổi gì. Trả về số kèo đã sửa."""
+    from . import payees
+
+    real = nam_payee()
+    key = (real["bank_id"], real["account_no"])
+    with store._lock, closing(store._conn()) as c:
+        rows = c.execute("SELECT id, bin, account_no FROM payees WHERE owner='nam'").fetchall()
+        fake = [r for r in rows if (r[1], r[2]) in _OLD_NAM_ACCOUNTS]
+        if fake:
+            c.executemany("DELETE FROM payees WHERE id=?", [(r[0],) for r in fake])
+            if not any((r[1], r[2]) == key for r in rows):
+                c.execute("INSERT INTO payees VALUES (?,?,?,?,?,?,?,?)",
+                          (store.new_id(), "nam", real["label"], *key, real["account_name"], real["payload"], 1))
+            c.execute("UPDATE payees SET is_default = (bin=? AND account_no=?) WHERE owner='nam'", key)
+            c.commit()
+    fixed = 0
+    for bill in store.all_bills():
+        p = bill.get("payee") or {}
+        if bill.get("owner") != "nam" or (p.get("bank_id"), p.get("account_no")) not in _OLD_NAM_ACCOUNTS:
+            continue
+        bill["payee"] = dict(real)
+        for r in bill.get("requests") or []:
+            r["payload"] = payees.request_payload(real, r["amount"], r["code"])
+        store.save(bill)
+        fixed += 1
+    return fixed
+
+
 if __name__ == "__main__":
     seed()
     seed_story()
+    use_real_nam_account()
     print("Đã tạo tài khoản demo: nhan, nam, khanh và dữ liệu kèo mẫu (đăng nhập: nam / demo123)")
